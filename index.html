@@ -76,7 +76,7 @@ function buyPlan(plan) {
 <label for="plaqueName">Nome ou texto principal da placa</label><input id="plaqueName" required maxlength="80" placeholder="Ex.: Nome artístico">
 <label for="plaqueSubtitle">Texto secundário (opcional)</label><input id="plaqueSubtitle" maxlength="120" placeholder="Ex.: Piriquito Records • 2026">
 <label for="shippingCep">CEP de entrega</label><input id="shippingCep" inputmode="numeric" autocomplete="postal-code" maxlength="9" placeholder="00000-000" required>
-<div class="material-cost"><p>Origem da placa: Avenida João Evangelista, 344. O frete exibido será estimado para pacote de até 1 kg; confirme o CEP de origem e a embalagem para uma cotação exata.</p><button class="outline full" type="button" id="calculateShipping">Calcular frete estimado</button><div id="shippingResult" class="success" role="status"></div></div>
+<div class="material-cost"><p>Origem: Avenida João Evangelista, 344, Conselheiro Lafaiete–MG — CEP 36400-001. O pacote está configurado com peso máximo de 1 kg. A cotação abaixo é uma estimativa pelos CEPs e pode variar conforme dimensões e transportadora.</p><button class="outline full" type="button" id="calculateShipping">Calcular frete estimado</button><div id="shippingResult" class="success" role="status"></div></div>
 <label for="plaqueLogo">Logo (opcional)</label><input id="plaqueLogo" type="file" accept="image/png,image/jpeg,image/webp"><img id="plaqueLogoPreview" class="plaque-preview" alt="Prévia da logo escolhida">
 <button class="btn dark full" type="submit">Enviar pedido de placa →</button><div class="success" id="plaqueSuccess" role="status"></div></form></div></div></section>
 <section class="contact" id="contato"><div><div class="eyebrow" style="color:#f9e3a5">Vamos conversar ✉</div><h2>Tem um som ou uma ideia maluca?</h2><p>Conta pra gente. A Piriquito Records adora projetos criativos.</p></div><a class="btn light" href="mailto:contato@piriquito.com.br">Entrar em contato →</a></section>
@@ -313,11 +313,7 @@ document.querySelector('#findMetalOffers').addEventListener('click', async () =>
       Number(item.price).toLocaleString('pt-BR', {minimumFractionDigits:2}) +
       ' — ' + item.permalink).join('\n');
     showBox(metalOffersBox, 'Anúncios mais baratos encontrados (confira quantidade, peso e pureza):\n' + links);
-    const estimatedTotal = Number(cheapest.price) * grams;
-    showBox(metalHalfCostBox, 'Estimativa de 50% do material: R$ ' +
-      (estimatedTotal / 2).toLocaleString('pt-BR', {minimumFractionDigits:2}) +
-      '. Cálculo provisório: menor preço do anúncio × ' + grams + ' g ÷ 2; só vale se o anúncio informar preço por grama.');
-    plaqueForm.dataset.metalEstimate = String(estimatedTotal / 2);
+    showBox(metalHalfCostBox, 'Confira no anúncio o peso total e o preço por grama. Não calculamos o valor automaticamente para evitar cobrar errado: anúncios podem vender lotes de vários pesos.');
     plaqueForm.dataset.metalOfferUrl = cheapest.permalink;
   } catch (error) {
     showBox(metalOffersBox, 'Não consegui carregar anúncios agora. Tente novamente ou use a busca: https://lista.mercadolivre.com.br/' + encodeURIComponent(metal));
@@ -334,9 +330,14 @@ document.querySelector('#calculateShipping').addEventListener('click', async () 
     const response = await fetch('https://viacep.com.br/ws/' + cep + '/json/');
     const data = await response.json();
     if (!response.ok || data.erro) throw new Error('CEP não encontrado');
-    showBox(shippingResultBox, 'Destino: ' + data.localidade + '/' + data.uf +
-      '. Para cotar preço e prazo reais, falta cadastrar o CEP de origem completo e integrar uma transportadora. Pacote considerado: até 1 kg.');
+    const originCep = '36400001';
+    const originResponse = await fetch('https://viacep.com.br/ws/' + originCep + '/json/');
+    const origin = await originResponse.json();
+    showBox(shippingResultBox, 'Origem: ' + (origin.localidade || 'Conselheiro Lafaiete') + '/' + (origin.uf || 'MG') +
+      ' (' + originCep.slice(0,5) + '-' + originCep.slice(5) + ') → destino: ' + data.localidade + '/' + data.uf +
+      '. Pacote considerado: até 1 kg. Ainda não há preço/prazo calculado: isso exige integração com uma transportadora e dimensões da embalagem.');
     plaqueForm.dataset.shippingCep = cep;
+    plaqueForm.dataset.shippingOriginCep = originCep;
   } catch {
     showBox(shippingResultBox, 'Não consegui localizar esse CEP. Confira os números e tente novamente.');
   }
@@ -438,7 +439,7 @@ plaqueForm.addEventListener('submit', async event => {
       accountEmail: user.email || '',
       metal,
       metalGrams: Number(metalGramsInput.value),
-      estimatedMetalPayment: Number(plaqueForm.dataset.metalEstimate || 0),
+      estimatedMetalPayment: null,
       metalOfferUrl: plaqueForm.dataset.metalOfferUrl || '',
       destinationCep: plaqueForm.dataset.shippingCep || '',
       shippingWeightKg: 1,
