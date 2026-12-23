@@ -1,0 +1,22 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    match /artists/{uid} {
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && request.resource.data.uid == uid;
+      allow read, update: if request.auth != null && request.auth.uid == uid;
+      allow delete: if false;
+    }
+
+    match /releases/{releaseId} {
+      allow create: if request.auth != null
+        && request.resource.data.artistUid == request.auth.uid
+        && request.resource.data.title is string
+        && request.resource.data.artist is string;
+      allow read: if request.auth != null
+        && resource.data.artistUid == request.auth.uid;
+      allow update, delete: if false;
+    }
+  }
+}
