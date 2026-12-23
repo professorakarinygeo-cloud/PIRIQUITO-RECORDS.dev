@@ -83,7 +83,7 @@ const db = getFirestore(app);
 const form = document.querySelector('#artistForm');
 const releaseForm = document.querySelector('#releaseForm');
 const releaseCard = document.querySelector('#releaseCard');
-const PLAQUE_EMAIL_ENDPOINT = 'CONFIGURE_GOOGLE_APPS_SCRIPT_WEB_APP_URL';
+const PLAQUE_EMAIL_ENDPOINT = 'https://piriquito-token.professorakarinygeo.workers.dev/plaque-request';
 const audiusSdk = window.audiusSdk({ apiKey: '0xc61395dc2694c9549f9c6ce8510b1c1971b18de0', redirectUri: window.location.origin + window.location.pathname });
 const audiusConnect = document.querySelector('#audiusConnect');
 const audiusStatus = document.querySelector('#audiusStatus');
@@ -321,28 +321,29 @@ plaqueForm.addEventListener('submit', async event => {
     };
     const requestRef = await addDoc(collection(db, 'plaqueRequests'), requestData);
 
-    if (PLAQUE_EMAIL_ENDPOINT === 'CONFIGURE_GOOGLE_APPS_SCRIPT_WEB_APP_URL') {
-      plaqueSuccess.textContent = 'Pedido salvo no Firebase. Falta publicar o script de e-mail e configurar o endereço dele no site para o envio automático.';
-    } else {
-      await fetch(PLAQUE_EMAIL_ENDPOINT, {
-        method: 'POST',
-        mode: 'no-cors',
-        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-        body: JSON.stringify({
-          idToken: await user.getIdToken(),
-          requestId: requestRef.id,
-          artistName: requestData.artistName,
-          artistEmail: requestData.accountEmail,
-          artistUid: user.uid,
-          metal: requestData.metal,
-          nameText: requestData.nameText,
-          subtitle: requestData.subtitle,
-          logoData: requestData.logoData,
-          logoFileName: requestData.logoFileName
-        })
-      });
-      plaqueSuccess.textContent = 'Pedido salvo e encaminhado para envio por e-mail. Código: ' + requestRef.id + '.';
+    const emailResponse = await fetch(PLAQUE_EMAIL_ENDPOINT, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        idToken: await user.getIdToken(),
+        requestId: requestRef.id,
+        artistName: requestData.artistName,
+        artistEmail: requestData.accountEmail,
+        artistUid: user.uid,
+        metal: requestData.metal,
+        nameText: requestData.nameText,
+        subtitle: requestData.subtitle,
+        logoData: requestData.logoData,
+        logoFileName: requestData.logoFileName
+      })
+    });
+    const emailResult = await emailResponse.json();
+    if (!emailResponse.ok || !emailResult.ok) {
+      plaqueSuccess.textContent = 'O pedido foi salvo no Firebase, mas o e-mail não foi enviado. Confira a configuração do Resend no Cloudflare.';
+      plaqueSuccess.classList.add('show');
+      return;
     }
+    plaqueSuccess.textContent = 'Pedido salvo e enviado por e-mail. Código: ' + requestRef.id + '.';
     plaqueSuccess.classList.add('show');
     plaqueForm.reset();
     customMetalWrap.hidden = true;
