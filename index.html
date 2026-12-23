@@ -300,23 +300,43 @@ document.querySelector('#findMetalOffers').addEventListener('click', async () =>
   }
   showBox(metalOffersBox, 'Buscando anúncios por menor preço…');
   metalHalfCostBox.classList.remove('show');
+  const searchUrl = 'https://lista.mercadolivre.com.br/' +
+    encodeURIComponent(metal + ' metal');
   try {
     const url = 'https://api.mercadolibre.com/sites/MLB/search?q=' +
-      encodeURIComponent(metal) + '&sort=price_asc&limit=10';
+      encodeURIComponent(metal + ' metal') + '&sort=price_asc&limit=10';
     const response = await fetch(url);
     if (!response.ok) throw new Error('Busca indisponível');
     const data = await response.json();
     const offers = (data.results || []).filter(item => Number(item.price) > 0).slice(0, 5);
     if (!offers.length) throw new Error('Sem anúncios encontrados');
-    const cheapest = offers[0];
-    const links = offers.map(item => item.title + ' — R$ ' +
-      Number(item.price).toLocaleString('pt-BR', {minimumFractionDigits:2}) +
-      ' — ' + item.permalink).join('\n');
-    showBox(metalOffersBox, 'Anúncios mais baratos encontrados (confira quantidade, peso e pureza):\n' + links);
-    showBox(metalHalfCostBox, 'Confira no anúncio o peso total e o preço por grama. Não calculamos o valor automaticamente para evitar cobrar errado: anúncios podem vender lotes de vários pesos.');
-    plaqueForm.dataset.metalOfferUrl = cheapest.permalink;
+    const links = offers.map(item => {
+      const link = document.createElement('a');
+      link.href = item.permalink;
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = item.title + ' — R$ ' +
+        Number(item.price).toLocaleString('pt-BR', {minimumFractionDigits:2});
+      link.style.cssText = 'display:block;margin:8px 0;color:#402451;text-decoration:underline';
+      return link;
+    });
+    metalOffersBox.replaceChildren(document.createTextNode('Anúncios por menor preço (confira peso e pureza):'));
+    links.forEach(link => metalOffersBox.appendChild(link));
+    metalOffersBox.classList.add('show');
+    showBox(metalHalfCostBox, 'Confira no anúncio o peso total e o preço por grama. Os anúncios podem vender lotes de vários pesos, então o site não calcula o valor automaticamente.');
+    plaqueForm.dataset.metalOfferUrl = offers[0].permalink;
   } catch (error) {
-    showBox(metalOffersBox, 'Não consegui carregar anúncios agora. Tente novamente ou use a busca: https://lista.mercadolivre.com.br/' + encodeURIComponent(metal));
+    metalOffersBox.replaceChildren();
+    const message = document.createElement('span');
+    message.textContent = 'A busca automática foi bloqueada pelo navegador. Toque abaixo para abrir os anúncios ordenados por preço.';
+    const link = document.createElement('a');
+    link.href = searchUrl;
+    link.target = '_blank';
+    link.rel = 'noopener noreferrer';
+    link.textContent = 'Abrir anúncios de ' + metal + ' no Mercado Livre →';
+    link.style.cssText = 'display:block;margin-top:10px;color:#402451;text-decoration:underline;font-weight:700';
+    metalOffersBox.append(message, link);
+    metalOffersBox.classList.add('show');
   }
 });
 document.querySelector('#calculateShipping').addEventListener('click', async () => {
