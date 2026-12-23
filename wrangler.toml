@@ -1,0 +1,6 @@
+name = "piriquito-records-payments"
+main = "cloudflare-worker.js"
+compatibility_date = "2026-12-23"
+
+[vars]
+ALLOWED_ORIGIN = "https://piriquitorecords.devs.surf"
