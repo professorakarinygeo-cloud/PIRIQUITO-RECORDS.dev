@@ -1,9 +1,10 @@
 /**
  * Piriquito Records plaque request mailer.
- * Deploy as a web app, executing as the owner, accessible to anyone.
- * Firebase ID tokens are verified with Google's tokeninfo endpoint before sending.
+ * Deploy as a web app: execute as the deploying account; allow anonymous access.
+ * Firebase ID tokens are validated by Firebase Auth before sending.
  */
 const PROJECT_ID = 'piriquito-records-9de28';
+const FIREBASE_API_KEY = 'AIzaSyCwHx0K_0bFYVtZswH_5PUoAfya4724Lmg';
 const DESTINATION = 'professorakarinygeo@gmail.com';
 const RATE_LIMIT_SECONDS = 21600; // one email per artist every six hours
 
@@ -21,16 +22,22 @@ function doPost(e) {
     }
 
     const verification = UrlFetchApp.fetch(
-      'https://oauth2.googleapis.com/tokeninfo?id_token=' + encodeURIComponent(idToken),
-      { muteHttpExceptions: true }
+      'https://identitytoolkit.googleapis.com/v1/accounts:lookup?key=' + encodeURIComponent(FIREBASE_API_KEY),
+      {
+        method: 'post',
+        contentType: 'application/json',
+        payload: JSON.stringify({ idToken: idToken }),
+        muteHttpExceptions: true
+      }
     );
     if (verification.getResponseCode() !== 200) {
       return jsonOutput({ ok: false, error: 'invalid_token' });
     }
 
-    const identity = JSON.parse(verification.getContentText());
-    const uid = String(identity.user_id || identity.sub || '');
-    if (identity.aud !== PROJECT_ID || !uid || uid !== String(payload.artistUid || '')) {
+    const verified = JSON.parse(verification.getContentText());
+    const identity = verified.users && verified.users[0];
+    const uid = String(identity && identity.localId || '');
+    if (!identity || !uid || uid !== String(payload.artistUid || '')) {
       return jsonOutput({ ok: false, error: 'unauthorized' });
     }
 
@@ -65,7 +72,7 @@ function doPost(e) {
       'UID do artista: ' + uid,
       '',
       'O pedido e a imagem também estão salvos na coleção plaqueRequests do Firestore.'
-    ].join('\\n');
+    ].join('\n');
 
     const mail = {
       to: DESTINATION,
@@ -75,7 +82,7 @@ function doPost(e) {
     };
 
     if (typeof payload.logoData === 'string' && payload.logoData) {
-      const match = payload.logoData.match(/^data:image\\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
+      const match = payload.logoData.match(/^data:image\/jpeg;base64,([A-Za-z0-9+/=]+)$/);
       if (!match || payload.logoData.length > 600000) {
         return jsonOutput({ ok: false, error: 'invalid_logo' });
       }
@@ -97,5 +104,5 @@ function doPost(e) {
 }
 
 function clean(value, maxLength) {
-  return String(value || '').replace(/[\\r\\n\\t]/g, ' ').trim().slice(0, maxLength);
+  return String(value || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, maxLength);
 }
