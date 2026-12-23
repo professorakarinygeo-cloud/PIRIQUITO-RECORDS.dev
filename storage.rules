@@ -1,0 +1,18 @@
+rules_version = '2';
+service firebase.storage {
+  match /b/{bucket}/o {
+    match /releases/{uid}/{releaseId}/{fileName} {
+      allow read: if request.auth != null && request.auth.uid == uid;
+      allow create: if request.auth != null
+        && request.auth.uid == uid
+        && (
+          (fileName.matches('audio-.*') && request.resource.size < 500 * 1024 * 1024
+            && request.resource.contentType.matches('audio/.*'))
+          ||
+          (fileName.matches('cover-.*') && request.resource.size < 20 * 1024 * 1024
+            && request.resource.contentType.matches('image/.*'))
+        );
+      allow update, delete: if false;
+    }
+  }
+}
