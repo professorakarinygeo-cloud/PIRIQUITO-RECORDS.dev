@@ -103,7 +103,7 @@ async function sendPlaqueEmail(request, env, origin) {
     return json({ ok: false, error: "unauthorized" }, 403, origin);
   }
 
-  const clean = (value, max) => String(value || "").replace(/[\\r\\n\\t]/g, " ").trim().slice(0, max);
+  const clean = (value, max) => String(value || "").replace(/[\r\n\t]/g, " ").trim().slice(0, max);
   const artistName = clean(data.artistName, 100) || "Artista sem nome";
   const artistEmail = clean(user.email || data.artistEmail, 180);
   const metal = clean(data.metal, 80);
@@ -131,11 +131,11 @@ async function sendPlaqueEmail(request, env, origin) {
       "Logo enviada: " + (logoFileName || "não"),
       "ID do pedido no Firestore: " + requestId,
       "UID do artista: " + uid,
-    ].join("\\n"),
+    ].join("\n"),
   };
 
   if (typeof data.logoData === "string" && data.logoData) {
-    const match = data.logoData.match(/^data:image\\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/);
+    const match = data.logoData.match(/^data:image\/(jpeg|png);base64,([A-Za-z0-9+/=]+)$/);
     if (!match || data.logoData.length > 600000) {
       return json({ ok: false, error: "invalid_logo" }, 400, origin);
     }
