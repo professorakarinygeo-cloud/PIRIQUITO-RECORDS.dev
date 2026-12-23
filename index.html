@@ -298,15 +298,22 @@ plaqueForm.addEventListener('submit', async event => {
   event.preventDefault();
   const user = auth.currentUser;
   if (!user) { alert('Entre na sua conta antes de pedir a placa.'); location.hash = 'artista'; return; }
+
   const button = plaqueForm.querySelector('button[type="submit"]');
   button.disabled = true;
-  button.textContent = 'Enviando pedido…';
+  button.textContent = 'Preparando pedido…';
   plaqueSuccess.textContent = '';
   plaqueSuccess.classList.remove('show');
+
+  let emailAttempted = false;
+  let emailSent = false;
+  let keepButtonDisabled = false;
+
   try {
     const logoFile = plaqueLogoInput.files[0];
     const logoData = logoFile ? await compressPlaqueLogo(logoFile) : null;
     const metal = plaqueMetal.value === 'outro' ? customMetal.value.trim() : plaqueMetal.value;
+    const requestId = crypto.randomUUID();
     const requestData = {
       artistUid: user.uid,
       artistName: user.displayName || '',
@@ -319,14 +326,16 @@ plaqueForm.addEventListener('submit', async event => {
       status: 'Solicitada',
       createdAt: serverTimestamp()
     };
-    const requestRef = await addDoc(collection(db, 'plaqueRequests'), requestData);
 
+    button.textContent = 'Enviando e-mail…';
+    emailAttempted = true;
     const emailResponse = await fetch(PLAQUE_EMAIL_ENDPOINT, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
+      signal: AbortSignal.timeout(20000),
       body: JSON.stringify({
         idToken: await user.getIdToken(),
-        requestId: requestRef.id,
+        requestId,
         artistName: requestData.artistName,
         artistEmail: requestData.accountEmail,
         artistUid: user.uid,
@@ -337,25 +346,64 @@ plaqueForm.addEventListener('submit', async event => {
         logoFileName: requestData.logoFileName
       })
     });
-    const emailResult = await emailResponse.json();
+
+    let emailResult = {};
+    try { emailResult = await emailResponse.json(); } catch {}
     if (!emailResponse.ok || !emailResult.ok) {
-      plaqueSuccess.textContent = 'O pedido foi salvo no Firebase, mas o e-mail não foi enviado. Confira a configuração do Resend no Cloudflare.';
+      keepButtonDisabled = true;
+      plaqueSuccess.textContent = 'Não consegui confirmar o envio do e-mail. Confira sua caixa de entrada antes de tentar novamente.';
       plaqueSuccess.classList.add('show');
       return;
     }
-    plaqueSuccess.textContent = 'Pedido salvo e enviado por e-mail. Código: ' + requestRef.id + '.';
-    plaqueSuccess.classList.add('show');
+
+    emailSent = true;
+    keepButtonDisabled = true;
+    button.textContent = 'Salvando pedido…';
     plaqueForm.reset();
     customMetalWrap.hidden = true;
     customMetal.required = false;
     plaqueLogoPreview.removeAttribute('src');
     plaqueLogoPreview.classList.remove('show');
+
+    const savePromise = setDoc(doc(db, 'plaqueRequests', requestId), requestData)
+      .then(() => true)
+      .catch(() => false);
+    const saveResult = await Promise.race([
+      savePromise,
+      new Promise(resolve => setTimeout(() => resolve(null), 12000))
+    ]);
+
+    if (saveResult === true) {
+      keepButtonDisabled = false;
+      plaqueSuccess.textContent = 'E-mail enviado e pedido salvo no Firebase. Código: ' + requestId + '.';
+    } else if (saveResult === false) {
+      plaqueSuccess.textContent = 'E-mail enviado, mas o Firebase recusou o registro. Código: ' + requestId + '.';
+    } else {
+      plaqueSuccess.textContent = 'E-mail enviado. O Firebase ainda não confirmou o registro. Não reenvie este pedido. Código: ' + requestId + '.';
+      savePromise.then(saved => {
+        if (saved) {
+          keepButtonDisabled = false;
+          button.disabled = false;
+          button.textContent = 'Enviar pedido de placa →';
+          plaqueSuccess.textContent = 'E-mail enviado e pedido salvo no Firebase. Código: ' + requestId + '.';
+        } else {
+          plaqueSuccess.textContent = 'E-mail enviado, mas o Firebase recusou o registro. Código: ' + requestId + '.';
+        }
+      });
+    }
+    plaqueSuccess.classList.add('show');
   } catch (error) {
-    plaqueSuccess.textContent = 'Não consegui salvar o pedido. Confira se o Firestore está ativo e tente novamente. ' + error.message;
+    keepButtonDisabled = emailAttempted;
+    const message = emailSent
+      ? 'O e-mail foi enviado, mas não consegui confirmar o salvamento no Firebase.'
+      : emailAttempted
+        ? 'Não consegui confirmar o envio. Confira sua caixa de entrada antes de tentar novamente.'
+        : 'Não consegui preparar o pedido. Confira a imagem e tente novamente.';
+    plaqueSuccess.textContent = message + ' ' + (error.message || '');
     plaqueSuccess.classList.add('show');
   } finally {
-    button.disabled = false;
-    button.textContent = 'Enviar pedido de placa →';
+    button.disabled = keepButtonDisabled;
+    button.textContent = keepButtonDisabled ? 'Confira o e-mail antes de reenviar' : 'Enviar pedido de placa →';
   }
 });
 document.querySelectorAll('.links a').forEach(a => a.addEventListener('click', () => document.querySelector('.links').classList.remove('open')));
