@@ -27,16 +27,9 @@ service cloud.firestore {
         && request.resource.data.nameText.size() <= 80
         && request.resource.data.subtitle is string
         && request.resource.data.subtitle.size() <= 120
-        && request.resource.data.logoData == null
-          || (request.auth != null
-            && request.resource.data.artistUid == request.auth.uid
-            && request.resource.data.metal is string
-            && request.resource.data.nameText is string
-            && request.resource.data.nameText.size() <= 80
-            && request.resource.data.subtitle is string
-            && request.resource.data.subtitle.size() <= 120
-            && request.resource.data.logoData is string
-            && request.resource.data.logoData.size() <= 600000);
+        && (request.resource.data.logoData == null
+          || (request.resource.data.logoData is string
+            && request.resource.data.logoData.size() <= 600000));
       allow read: if request.auth != null
         && resource.data.artistUid == request.auth.uid;
       allow update, delete: if false;
