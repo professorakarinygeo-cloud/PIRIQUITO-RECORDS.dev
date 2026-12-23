@@ -26,6 +26,7 @@ function buyPlan(plan) {
   window.location.href = checkoutUrl;
 }
 </script>
+<script src="https://cdn.jsdelivr.net/npm/@audius/sdk@latest/dist/sdk.min.js"></script>
 </head>
 <body>
 <nav class="nav"><a class="logo" href="#inicio"><span class="bird">🐦</span>Piriquito<span class="pink">Records</span></a><button class="menu" onclick="document.querySelector('.links').classList.toggle('open')">☰</button><div class="links"><a href="#recursos">Recursos</a><a href="#planos">Planos</a><a href="#artista">Artista</a><a href="#placa">Placa personalizada</a><a class="navbtn" href="#contato">Fale com a gente →</a></div></nav>
@@ -37,7 +38,9 @@ function buyPlan(plan) {
 <section class="section" id="artista"><div class="heading"><div><div class="eyebrow">Cadastro de artista</div><h2>Coloque seu nome no <span>palco.</span></h2></div></div><div class="artist-box"><form class="form-card" id="artistForm"><h3>Seu perfil artístico</h3><p>Crie sua conta e envie seu primeiro lançamento imediatamente, sem análise manual da Piriquito Records.</p><div class="form-row signup-only"><div><label>Nome do artista</label><input id="artistName" required placeholder="Ex.: Kiwi Wow"></div><div><label>Seu nome</label><input id="artistFullName" required placeholder="Nome completo"></div></div><label>E-mail</label><input id="artistEmail" type="email" required placeholder="artista@email.com"><label>Senha</label><input id="artistPassword" type="password" minlength="6" required placeholder="Mínimo de 6 caracteres"><div class="signup-only"><label>Plano desejado</label><select id="artistPlan"><option value="Grátis">Grátis — R$ 0,00 (Audius)</option><option value="Livre">Livre — R$ 9,00</option><option value="Pro">Pro — R$ 19,00</option><option value="Studio">Studio — R$ 39,00</option><option value="Label">Label — R$ 79,00</option></select><label class="check"><input id="artistConfirm" type="checkbox" required> Confirmo que as informações e os arquivos enviados são meus e estão corretos</label></div><button id="artistSubmit" class="btn pinkbtn full">Criar conta e entrar →</button><button id="loginToggle" type="button" class="outline full">Já tenho conta — entrar</button><div class="success" id="artistSuccess">Conta criada! Você já pode enviar um lançamento abaixo.</div></form>
 <div class="form-card release-card" id="releaseCard">
 <h3>Enviar lançamento</h3>
-<p>O lançamento será registrado imediatamente como recebido. A Piriquito Records não fará análise manual antes do envio.</p>
+<p>Conecte sua conta Audius para enviar e publicar o áudio no seu perfil. O site salva os dados do lançamento no Firebase.</p>
+<button id="audiusConnect" type="button" class="btn dark full">Conectar conta Audius</button>
+<p id="audiusStatus" role="status">Audius ainda não conectado.</p>
 <form id="releaseForm">
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
 <div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option>Outro</option></select></div></div>
@@ -55,7 +58,7 @@ function buyPlan(plan) {
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, addDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import { getStorage, ref, uploadBytes, getDownloadURL } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-storage.js";
+
 
 const firebaseConfig = {
   apiKey: "AIzaSyCwHx0K_0bFYVtZswH_5PUoAfya4724Lmg",
@@ -69,11 +72,43 @@ const firebaseConfig = {
 const app = initializeApp(firebaseConfig);
 const auth = getAuth(app);
 const db = getFirestore(app);
-const storage = getStorage(app);
+
 
 const form = document.querySelector('#artistForm');
 const releaseForm = document.querySelector('#releaseForm');
 const releaseCard = document.querySelector('#releaseCard');
+const audiusSdk = window.audiusSdk({ apiKey: '0xc61395dc2694c9549f9c6ce8510b1c1971b18de0', redirectUri: window.location.origin + window.location.pathname });
+const audiusConnect = document.querySelector('#audiusConnect');
+const audiusStatus = document.querySelector('#audiusStatus');
+let audiusUser = null;
+
+async function restoreAudiusSession() {
+  try {
+    if (window.location.hash.includes('code=')) await audiusSdk.oauth.handleRedirect();
+    if (await audiusSdk.oauth.isAuthenticated()) {
+      audiusUser = await audiusSdk.oauth.getUser();
+      audiusStatus.textContent = 'Conectado ao Audius como ' + audiusUser.name + ' (@' + audiusUser.handle + ').';
+      audiusConnect.textContent = 'Audius conectado ✓';
+    }
+  } catch (error) {
+    audiusStatus.textContent = 'Não foi possível concluir o login no Audius. Confira a URL de retorno cadastrada no app Audius.';
+  }
+}
+restoreAudiusSession();
+audiusConnect.addEventListener('click', async () => {
+  audiusConnect.disabled = true;
+  audiusStatus.textContent = 'Abrindo autorização do Audius…';
+  try {
+    await audiusSdk.oauth.login({ scope: 'write' });
+    audiusUser = await audiusSdk.oauth.getUser();
+    audiusStatus.textContent = 'Conectado ao Audius como ' + audiusUser.name + ' (@' + audiusUser.handle + ').';
+    audiusConnect.textContent = 'Audius conectado ✓';
+  } catch (error) {
+    audiusStatus.textContent = 'Login cancelado ou não concluído. Tente conectar novamente.';
+  } finally {
+    audiusConnect.disabled = false;
+  }
+});
 const success = document.querySelector('#artistSuccess');
 const submitButton = document.querySelector('#artistSubmit');
 const toggleButton = document.querySelector('#loginToggle');
@@ -144,39 +179,55 @@ releaseForm.addEventListener('submit', async event => {
   event.preventDefault();
   const user = auth.currentUser;
   if (!user) { alert('Entre na sua conta antes de enviar o lançamento.'); return; }
+  if (!audiusUser) { alert('Conecte sua conta Audius antes de enviar.'); return; }
+
   const button = releaseForm.querySelector('button[type="submit"],button:not([type])');
   const audio = document.querySelector('#releaseAudio').files[0];
   const cover = document.querySelector('#releaseCover').files[0];
   const status = document.querySelector('#releaseSuccess');
   if (!audio || !cover) { alert('Selecione o áudio e a capa.'); return; }
+
   button.disabled = true;
-  button.textContent = 'Enviando arquivos…';
+  button.textContent = 'Enviando para Audius…';
   status.hidden = false;
-  status.textContent = '⏳ Enviando áudio e capa para o Firebase. Não feche esta página.';
+  status.textContent = '⏳ Enviando áudio e capa ao Audius. Não feche esta página.';
   try {
+    const audioUpload = audiusSdk.uploads.createAudioUpload({ file: audio });
+    const coverUpload = audiusSdk.uploads.createImageUpload({ file: cover });
+    const [audioResult, coverArtCid] = await Promise.all([audioUpload.start(), coverUpload.start()]);
+    const created = await audiusSdk.tracks.createTrack({
+      userId: audiusUser.userId || audiusUser.id,
+      metadata: {
+        title: document.querySelector('#releaseTitle').value.trim(),
+        description: 'Lançamento enviado pela Piriquito Records.',
+        genre: document.querySelector('#releaseGenre').value,
+        releaseDate: document.querySelector('#releaseDate').value,
+        ...audioResult,
+        coverArtSizes: coverArtCid
+      }
+    });
+    const track = created?.data;
+    if (!track?.id) throw new Error('O Audius não confirmou a criação da faixa.');
+    const audiusUrl = 'https://audius.co/' + audiusUser.handle + '/' + (track.permalink || track.slug || track.id);
     const releaseRef = doc(collection(db, 'releases'));
-    const base = 'releases/' + user.uid + '/' + releaseRef.id;
-    const audioRef = ref(storage, base + '/audio-' + audio.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
-    const coverRef = ref(storage, base + '/cover-' + cover.name.replace(/[^a-zA-Z0-9._-]/g, '_'));
-    await Promise.all([
-      uploadBytes(audioRef, audio, { contentType: audio.type || 'application/octet-stream' }),
-      uploadBytes(coverRef, cover, { contentType: cover.type || 'application/octet-stream' })
-    ]);
-    const [audioUrl, coverUrl] = await Promise.all([getDownloadURL(audioRef), getDownloadURL(coverRef)]);
     await setDoc(releaseRef, {
       title: document.querySelector('#releaseTitle').value.trim(),
       artist: document.querySelector('#releaseArtist').value.trim(),
       genre: document.querySelector('#releaseGenre').value,
       releaseDate: document.querySelector('#releaseDate').value,
       type: document.querySelector('#releaseType').value,
-      audioName: audio.name, audioUrl, coverName: cover.name, coverUrl,
-      artistUid: user.uid, accountEmail: user.email,
-      status: 'Recebido automaticamente', createdAt: serverTimestamp()
+      audiusTrackId: track.id,
+      audiusUrl,
+      artistUid: user.uid,
+      audiusUserId: audiusUser.userId || audiusUser.id,
+      accountEmail: user.email,
+      status: 'Publicado no Audius',
+      createdAt: serverTimestamp()
     });
-    status.textContent = '✅ Lançamento enviado e salvo no Firebase. Código: ' + releaseRef.id;
+    status.textContent = '✅ Faixa publicada no Audius e dados do lançamento salvos. Link: ' + audiusUrl;
     releaseForm.reset();
   } catch (error) {
-    status.textContent = 'Não foi possível enviar. Confira se o Firestore e o Storage foram ativados e se as regras foram publicadas. Erro: ' + error.message;
+    status.textContent = 'Não foi possível publicar no Audius. Confira a autorização, os campos obrigatórios e tente de novo. Detalhe: ' + error.message;
   } finally {
     button.disabled = false;
     button.textContent = 'Enviar lançamento agora →';
