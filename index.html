@@ -278,7 +278,7 @@ function updatePlatePreview() {
   plaqueMockMetal.textContent = selected
     ? 'Acabamento ilustrativo: ' + selected
     : 'Escolha um metal para ver o acabamento.';
-  const finish = selected.normalize('NFD').replace(/[\\u0300-\\u036f]/g, '').toLowerCase().split(' ')[0];
+  const finish = selected.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().split(' ')[0];
   platePreview.dataset.finish = ['galio','indio','estanho','bismuto','chumbo','zinco'].includes(finish) ? finish : 'estanho';
 }
 [plaqueNameInput, plaqueSubtitleInput, customMetal, plaqueMetal].forEach(input => {
@@ -290,7 +290,8 @@ updatePlatePreview();
 plaqueMetal.addEventListener('change', () => {
   const custom = plaqueMetal.value === 'outro';
   customMetalWrap.hidden = !custom;
-  customMetal.required = custom;\n  updatePlatePreview();
+  customMetal.required = custom;
+  updatePlatePreview();
 });
 
 plaqueLogoInput.addEventListener('change', () => {
