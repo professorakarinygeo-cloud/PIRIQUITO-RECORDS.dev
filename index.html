@@ -61,7 +61,13 @@ function buyPlan(plan) {
   <button id="piriNumberSimulate" class="btn dark full" type="button">Simular recebimento de SMS</button>
   <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:12px"><h4 style="margin:0">Caixa de entrada de teste</h4><button type="button" class="outline" id="piriNumberClear">Limpar</button></div>
   <div id="piriNumberInbox" role="status" aria-live="polite" style="margin:12px 0;padding:15px;border-radius:12px;background:#fffaf7;border:1px solid #eee3e8">Nenhuma mensagem de teste.</div>
-  <p><strong>Status da integração:</strong> aguardando conexão autorizada com um fornecedor de SMS. O projeto receive-sms usa números compartilhados; suas mensagens não são privadas. Não utilize números públicos para senhas, códigos de verificação ou dados pessoais.</p>
+  <div id="piriNumberReal" hidden style="margin-top:18px">
+  <h4>Teste de conexão real (conta autorizada)</h4>
+  <button id="piriNumberStart" class="btn dark full" type="button">Iniciar teste autorizado</button>
+  <button id="piriNumberCheck" class="outline full" type="button" disabled>Verificar recebimento</button>
+  <div id="piriNumberRealStatus" role="status" aria-live="polite" style="white-space:pre-wrap;overflow-wrap:anywhere;padding:12px"></div>
+</div>
+<p><strong>Status da integração:</strong> <span id="piriNumberConnection">servidor Python aguardando configuração.</span> O projeto receive-sms usa números compartilhados; suas mensagens não são privadas. Não utilize números públicos para senhas, códigos de verificação ou dados pessoais.</p>
 </section>
 <div class="plaque" id="placa"><h3>🏆 Personalize sua placa</h3><p>Escolha o metal e escreva exatamente o que quer gravar. Você pode enviar uma logo também. A solicitação fica vinculada à sua conta e a elegibilidade será conferida pela Piriquito Records.</p><div class="plate-preview-wrap" aria-live="polite">
 <div class="plate-preview-heading">Prévia da sua placa</div>
@@ -93,6 +99,7 @@ function buyPlan(plan) {
 <button class="btn dark full" type="submit">Enviar pedido de placa →</button><div class="success" id="plaqueSuccess" role="status"></div></form></div></div></section>
 <section class="contact" id="contato"><div><div class="eyebrow" style="color:#f9e3a5">Vamos conversar ✉</div><h2>Tem um som ou uma ideia maluca?</h2><p>Conta pra gente. A Piriquito Records adora projetos criativos.</p></div><a class="btn light" href="mailto:contato@piriquito.com.br">Entrar em contato →</a></section>
 <footer class="footer"><div class="logo"><span class="bird">🐦</span>Piriquito<span class="pink">Records</span></div><p>Feita para quem faz barulho do seu jeito.</p><span><a href="pricing.html">Preços</a> · <a href="terms.html">Termos</a> · <a href="privacy.html">Privacidade</a> · <a href="refunds.html">Reembolso</a></span></footer>
+<script src="./piri-number-config.js"></script>
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
@@ -196,8 +203,47 @@ document.querySelector('#piriNumberSimulate').addEventListener('click', () => {
   piriNumberCount++;
   if (piriNumberCount > 10) piriNumberInbox.lastElementChild.remove();
 });
+const realSection = document.querySelector('#piriNumberReal');
+const realStatus = document.querySelector('#piriNumberRealStatus');
+const checkButton = document.querySelector('#piriNumberCheck');
+let piriApi = '';
+try {
+  const configured = new URL(window.PIRI_NUMBER_API || '');
+  if (configured.protocol === 'https:' && !configured.username && !configured.password) piriApi = configured.origin;
+} catch (_) {}
+async function piriNumberRequest(path) {
+  if (!auth.currentUser || !piriApi) throw new Error('Servidor não configurado.');
+  const token = await auth.currentUser.getIdToken();
+  const response = await fetch(piriApi + path, {method:'POST', headers:{Authorization:'Bearer ' + token}, cache:'no-store'});
+  const data = await response.json();
+  if (!response.ok) throw new Error(data.error || 'Falha na conexão.');
+  return data;
+}
+document.querySelector('#piriNumberStart').addEventListener('click', async event => {
+  const button = event.currentTarget;
+  button.disabled = true;
+  checkButton.disabled = true;
+  try {
+    const data = await piriNumberRequest('/api/test/start');
+    realStatus.textContent = 'Número de teste autorizado: ' + data.number + '\nEnvie exatamente esta mensagem de teste: ' + data.phrase + '\nVálida por 5 minutos.';
+    checkButton.disabled = false;
+  } catch (error) {
+    realStatus.textContent = error.message;
+  } finally { button.disabled = false; }
+});
+checkButton.addEventListener('click', async () => {
+  checkButton.disabled = true;
+  try {
+    const data = await piriNumberRequest('/api/test/check');
+    realStatus.textContent = data.received ? 'Mensagem de teste recebida.' : 'Mensagem de teste ainda não encontrada. Aguarde 20 segundos.';
+  } catch (error) { realStatus.textContent = error.message; }
+  finally { checkButton.disabled = false; }
+});
 onAuthStateChanged(auth, user => {
   piriNumberPanel.hidden = !user;
+  realSection.hidden = !user || !piriApi;
+  document.querySelector('#piriNumberConnection').textContent = piriApi ? 'servidor configurado; conexão sujeita à autorização.' : 'servidor Python aguardando configuração.';
+  if (!user) { realStatus.textContent = ''; checkButton.disabled = true; }
   if (!user) { clearPiriNumberInbox(); return; }
   success.textContent = 'Você está conectado. Já pode enviar um lançamento abaixo.';
   success.classList.add('show');
