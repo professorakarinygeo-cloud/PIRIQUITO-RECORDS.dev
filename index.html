@@ -43,7 +43,7 @@ function buyPlan(plan) {
 <p id="audiusStatus" role="status">Audius ainda não conectado.</p>
 <form id="releaseForm">
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
-<div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option>Outro</option></select></div></div>
+<div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option value="Outro">Outro (World)</option></select></div></div>
 <div class="form-row"><div><label>Data de lançamento</label><input id="releaseDate" type="date" required></div><div><label>Tipo</label><select id="releaseType"><option>Single</option><option>EP</option><option>Álbum</option></select></div></div>
 <label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
 <small id="releaseAudioHelp">Escolha um arquivo em Arquivos (iCloud Drive, No Meu iPhone ou Downloads). Formatos como MP3, WAV, FLAC, M4A, AAC e AIFF são aceitos.</small>
@@ -374,6 +374,11 @@ releaseAudioInput.addEventListener('change', () => {
 });
 releaseForm.addEventListener('reset', () => releaseAudioInput.setCustomValidity(''));
 
+const audiusGenres = {
+  'Pop': 'Pop', 'Rap / Hip-hop': 'Hip-Hop/Rap', 'Funk': 'Funk',
+  'Sertanejo': 'Country', 'Rock': 'Rock', 'Eletrônica': 'Electronic',
+  'Outro': 'World'
+};
 releaseForm.addEventListener('submit', async event => {
   event.preventDefault();
   const user = auth.currentUser;
@@ -381,54 +386,87 @@ releaseForm.addEventListener('submit', async event => {
   if (!audiusUser) { alert('Conecte sua conta Audius antes de enviar.'); return; }
 
   const button = releaseForm.querySelector('button[type="submit"],button:not([type])');
+  if (button.disabled) return;
   const audio = document.querySelector('#releaseAudio').files[0];
   const cover = document.querySelector('#releaseCover').files[0];
   const status = document.querySelector('#releaseSuccess');
   if (!audio || !cover) { alert('Selecione o áudio e a capa.'); return; }
   const audioError = releaseAudioError(audio);
   if (audioError) { releaseAudioInput.setCustomValidity(audioError); releaseAudioInput.reportValidity(); return; }
-
+  const fields = {
+    title: document.querySelector('#releaseTitle').value.trim(),
+    artist: document.querySelector('#releaseArtist').value.trim(),
+    genre: document.querySelector('#releaseGenre').value,
+    releaseDate: document.querySelector('#releaseDate').value,
+    type: document.querySelector('#releaseType').value
+  };
+  const selectedAccount = audiusUser;
+  let trackId = null;
+  let audiusUrl = '';
   button.disabled = true;
   button.textContent = 'Enviando para Audius…';
   status.hidden = false;
-  status.textContent = '⏳ Enviando áudio e capa ao Audius. Não feche esta página.';
+  status.style.background = '';
+  status.style.color = '';
+  status.textContent = '⏳ Verificando a conta Audius…';
   try {
-    const audioUpload = audiusSdk.uploads.createAudioUpload({ file: audio });
-    const coverUpload = audiusSdk.uploads.createImageUpload({ file: cover });
+    // OAuth identifies the account; uploads require the public, encoded Audius ID.
+    if (!selectedAccount.handle) throw new Error('Conta Audius sem identificador. Conecte novamente.');
+    const { data: profile } = await audiusSdk.users.getUserByHandle({ handle: selectedAccount.handle });
+    const audiusUserId = profile?.id;
+    if (typeof audiusUserId !== 'string' || !audiusUserId.trim()) {
+      throw new Error('Não foi possível obter o ID da sua conta Audius. Conecte novamente.');
+    }
+    status.textContent = '⏳ Enviando áudio e capa ao Audius. Não feche esta página.';
+    const audioUpload = audiusSdk.uploads.createAudioUpload({
+      file: audio, userId: audiusUserId,
+      onProgress: ({ loaded, total }) => {
+        if (total > 0) status.textContent = '⏳ Enviando áudio: ' + Math.min(100, Math.round(loaded / total * 100)) + '%. Não feche a página.';
+      }
+    });
+    const coverUpload = audiusSdk.uploads.createImageUpload({ file: cover, userId: audiusUserId });
     const [audioResult, coverArtCid] = await Promise.all([audioUpload.start(), coverUpload.start()]);
+    if (!audioResult?.trackCid || !coverArtCid) throw new Error('O Audius não confirmou os arquivos enviados.');
+    if (auth.currentUser?.uid !== user.uid || audiusUser !== selectedAccount) throw new Error('A conta mudou durante o envio. Entre novamente.');
+    status.textContent = '⏳ Registrando a faixa no Audius…';
     const created = await audiusSdk.tracks.createTrack({
-      userId: audiusUser.userId || audiusUser.id,
+      userId: audiusUserId,
       metadata: {
-        title: document.querySelector('#releaseTitle').value.trim(),
+        title: fields.title,
         description: 'Lançamento enviado pela Piriquito Records.',
-        genre: document.querySelector('#releaseGenre').value,
-        releaseDate: document.querySelector('#releaseDate').value,
+        genre: audiusGenres[fields.genre],
+        releaseDate: new Date(fields.releaseDate + 'T00:00:00Z'),
         ...audioResult,
         coverArtSizes: coverArtCid
       }
     });
-    const track = created?.data;
-    if (!track?.id) throw new Error('O Audius não confirmou a criação da faixa.');
-    const audiusUrl = 'https://audius.co/' + audiusUser.handle + '/' + (track.permalink || track.slug || track.id);
+    trackId = created?.trackId || created?.data?.id || null;
+    if (!trackId) throw new Error('O Audius não retornou o ID da faixa. Confira seu perfil antes de tentar novamente.');
+    audiusUrl = 'https://audius.co/' + encodeURIComponent(selectedAccount.handle);
+    const permalink = created?.data?.permalink;
+    if (typeof permalink === 'string' && permalink.startsWith('/') && !permalink.startsWith('//')) audiusUrl = 'https://audius.co' + permalink;
     const releaseRef = doc(collection(db, 'releases'));
     await setDoc(releaseRef, {
-      title: document.querySelector('#releaseTitle').value.trim(),
-      artist: document.querySelector('#releaseArtist').value.trim(),
-      genre: document.querySelector('#releaseGenre').value,
-      releaseDate: document.querySelector('#releaseDate').value,
-      type: document.querySelector('#releaseType').value,
-      audiusTrackId: track.id,
+      ...fields,
+      audiusTrackId: trackId,
       audiusUrl,
       artistUid: user.uid,
-      audiusUserId: audiusUser.userId || audiusUser.id,
+      audiusUserId,
       accountEmail: user.email,
       status: 'Publicado no Audius',
       createdAt: serverTimestamp()
     });
-    status.textContent = '✅ Faixa publicada no Audius e dados do lançamento salvos. Link: ' + audiusUrl;
+    status.textContent = '✅ Faixa registrada no Audius e lançamento salvo. ID: ' + trackId + '. Consulte em: ' + audiusUrl;
     releaseForm.reset();
   } catch (error) {
-    status.textContent = 'Não foi possível publicar no Audius. Confira a autorização, os campos obrigatórios e tente de novo. Detalhe: ' + error.message;
+    status.style.background = '#fce8e6';
+    status.style.color = '#a52625';
+    if (trackId) {
+      status.textContent = 'A faixa foi registrada no Audius (ID: ' + trackId + '), mas não foi possível salvar os dados na Piriquito Records. Confira ' + audiusUrl + ' e não envie novamente para evitar duplicatas. Detalhe: ' + error.message;
+      releaseForm.reset();
+    } else {
+      status.textContent = 'Não foi possível concluir o envio. Detalhe: ' + error.message;
+    }
   } finally {
     button.disabled = false;
     button.textContent = 'Enviar lançamento agora →';
