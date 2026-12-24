@@ -61,7 +61,15 @@ function buyPlan(plan) {
   <button id="piriNumberSimulate" class="btn dark full" type="button">Simular recebimento de SMS</button>
   <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:12px"><h4 style="margin:0">Caixa de entrada de teste</h4><button type="button" class="outline" id="piriNumberClear">Limpar</button></div>
   <div id="piriNumberInbox" role="status" aria-live="polite" style="margin:12px 0;padding:15px;border-radius:12px;background:#fffaf7;border:1px solid #eee3e8">Nenhuma mensagem de teste.</div>
-  <div id="piriNumberReal" hidden style="margin-top:18px">
+  <div id="piriNumberTwilio" style="margin-top:20px;padding:15px;border-radius:12px;background:#fffaf7;border:1px solid #eee3e8">
+  <h4 style="margin:0">SMS privados · Twilio</h4>
+  <p id="piriTwilioStatus" role="status">Aguardando verificação da conexão.</p>
+  <button id="piriTwilioRefresh" class="outline full" type="button" disabled>Atualizar mensagens</button>
+  <div id="piriTwilioInbox" aria-live="polite"></div>
+  <p style="font-size:12px">As mensagens ficam restritas à conta autorizada. Não são exibidas em caixas públicas.</p>
+  <small>UID para configurar a conta de teste: <code id="piriTwilioUID">—</code></small>
+</div>
+<div id="piriNumberReal" hidden style="margin-top:18px">
   <h4>Teste de conexão real (conta autorizada)</h4>
   <button id="piriNumberStart" class="btn dark full" type="button">Iniciar teste autorizado</button>
   <button id="piriNumberCheck" class="outline full" type="button" disabled>Verificar recebimento</button>
@@ -239,8 +247,48 @@ checkButton.addEventListener('click', async () => {
   } catch (error) { realStatus.textContent = error.message; }
   finally { checkButton.disabled = false; }
 });
+const twilioStatus = document.querySelector('#piriTwilioStatus');
+const twilioInbox = document.querySelector('#piriTwilioInbox');
+const twilioRefresh = document.querySelector('#piriTwilioRefresh');
+twilioRefresh.addEventListener('click', async () => {
+  const user = auth.currentUser;
+  if (!user || !piriApi) return;
+  twilioRefresh.disabled = true;
+  twilioStatus.textContent = 'Consultando mensagens…';
+  twilioInbox.replaceChildren();
+  try {
+    const token = await user.getIdToken();
+    const response = await fetch(piriApi + '/api/twilio/inbox', {
+      headers: {Authorization: 'Bearer ' + token}, cache: 'no-store'
+    });
+    const data = await response.json();
+    if (auth.currentUser?.uid !== user.uid) return;
+    if (!response.ok) throw Error(data.error || 'Falha na consulta.');
+    twilioStatus.textContent = data.number + ' · ' + data.messages.length + ' mensagens';
+    for (const sms of data.messages) {
+      const entry = document.createElement('div');
+      entry.style.cssText = 'padding:12px 0;border-bottom:1px solid #eee3e8;overflow-wrap:anywhere';
+      const from = document.createElement('strong');
+      from.textContent = sms.from || 'Remetente';
+      const body = document.createElement('p');
+      body.textContent = sms.body;
+      const time = document.createElement('small');
+      time.textContent = sms.date ? new Date(sms.date).toLocaleString('pt-BR') : '';
+      entry.append(from,body,time);
+      twilioInbox.append(entry);
+    }
+  } catch(err) {
+    if (auth.currentUser?.uid === user.uid) twilioStatus.textContent = err.message;
+  } finally {
+    if (auth.currentUser?.uid === user.uid) twilioRefresh.disabled = false;
+  }
+});
 onAuthStateChanged(auth, user => {
   piriNumberPanel.hidden = !user;
+  document.querySelector('#piriTwilioUID').textContent = user?.uid || '—';
+  twilioRefresh.disabled = true;
+  twilioInbox.replaceChildren();
+  twilioStatus.textContent = 'Aguardando configuração privada da Twilio.';
   realSection.hidden = true;
   const piriConnection = document.querySelector('#piriNumberConnection');
   piriConnection.textContent = piriApi ? 'verificando servidor Python…' : 'servidor Python aguardando configuração.';
@@ -251,6 +299,8 @@ onAuthStateChanged(auth, user => {
       .then(response => { if (!response.ok) throw Error('HTTP ' + response.status); return response.json(); })
       .then(data => {
         if (auth.currentUser?.uid !== uid) return;
+        twilioRefresh.disabled = data.twilio !== 'configured';
+        twilioStatus.textContent = data.twilio === 'configured' ? 'Twilio configurada; atualize para verificar a linha.' : 'Twilio aguardando credenciais privadas.';
         if (data.status === 'ready') {
           piriConnection.textContent = 'servidor online; teste disponível para a conta autorizada.';
           realSection.hidden = false;
