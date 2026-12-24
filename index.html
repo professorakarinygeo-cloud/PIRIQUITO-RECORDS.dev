@@ -51,6 +51,18 @@ function buyPlan(plan) {
 <div class="release-status" id="releaseSuccess" hidden></div>
 </form>
 </div>
+<section class="form-card" id="piriNumber" hidden style="grid-column:1/-1" aria-labelledby="piriNumberTitle">
+  <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h3 id="piriNumberTitle" style="margin:0">📱 PiriNumber</h3><span style="background:#f5cc55;color:#241d31;border-radius:99px;padding:6px 12px;font-weight:800;font-size:12px">MODO DE TESTE</span></div>
+  <p>Experimente a caixa de SMS sem usar seu chip. Nenhum número real é ativado neste modo.</p>
+  <div class="form-row">
+    <div><label for="piriNumberCountry">País</label><select id="piriNumberCountry"><option value="+55">Brasil (+55)</option><option value="+44">Reino Unido (+44)</option><option value="+359">Bulgária (+359)</option><option value="+57">Colômbia (+57)</option><option value="+852">Hong Kong (+852)</option></select></div>
+    <div><label>Prévia do número</label><div id="piriNumberPreview" style="font-weight:800;padding:12px;background:#fffaf7;border:1px solid #eee3e8;border-radius:12px">+55 ••• ••• •••</div></div>
+  </div>
+  <button id="piriNumberSimulate" class="btn dark full" type="button">Simular recebimento de SMS</button>
+  <div style="margin-top:20px;display:flex;align-items:center;justify-content:space-between;gap:12px"><h4 style="margin:0">Caixa de entrada de teste</h4><button type="button" class="outline" id="piriNumberClear">Limpar</button></div>
+  <div id="piriNumberInbox" role="status" aria-live="polite" style="margin:12px 0;padding:15px;border-radius:12px;background:#fffaf7;border:1px solid #eee3e8">Nenhuma mensagem de teste.</div>
+  <p><strong>Status da integração:</strong> aguardando conexão autorizada com um fornecedor de SMS. O projeto receive-sms usa números compartilhados; suas mensagens não são privadas. Não utilize números públicos para senhas, códigos de verificação ou dados pessoais.</p>
+</section>
 <div class="plaque" id="placa"><h3>🏆 Personalize sua placa</h3><p>Escolha o metal e escreva exatamente o que quer gravar. Você pode enviar uma logo também. A solicitação fica vinculada à sua conta e a elegibilidade será conferida pela Piriquito Records.</p><div class="plate-preview-wrap" aria-live="polite">
 <div class="plate-preview-heading">Prévia da sua placa</div>
 <div class="plate-preview" id="platePreview" data-finish="estanho">
@@ -155,8 +167,38 @@ function setLoginMode(enabled) {
 }
 toggleButton.addEventListener('click', () => setLoginMode(!loginMode));
 
+const piriNumberPanel = document.querySelector('#piriNumber');
+const piriNumberCountry = document.querySelector('#piriNumberCountry');
+const piriNumberInbox = document.querySelector('#piriNumberInbox');
+let piriNumberCount = 0;
+function clearPiriNumberInbox() {
+  piriNumberCount = 0;
+  piriNumberInbox.textContent = 'Nenhuma mensagem de teste.';
+}
+piriNumberCountry.addEventListener('change', () => {
+  document.querySelector('#piriNumberPreview').textContent = piriNumberCountry.value + ' ••• ••• •••';
+  clearPiriNumberInbox();
+});
+document.querySelector('#piriNumberClear').addEventListener('click', clearPiriNumberInbox);
+document.querySelector('#piriNumberSimulate').addEventListener('click', () => {
+  if (!auth.currentUser) return;
+  if (piriNumberCount === 0) piriNumberInbox.textContent = '';
+  const entry = document.createElement('div');
+  entry.style.cssText = 'padding:12px;border-bottom:1px solid #eee3e8';
+  const sender = document.createElement('strong');
+  sender.textContent = 'PiriNumber · Simulador';
+  const message = document.createElement('p');
+  message.textContent = 'Mensagem de teste recebida com sucesso. Nenhum SMS real foi enviado.';
+  const time = document.createElement('small');
+  time.textContent = new Date().toLocaleString('pt-BR');
+  entry.append(sender, message, time);
+  piriNumberInbox.prepend(entry);
+  piriNumberCount++;
+  if (piriNumberCount > 10) piriNumberInbox.lastElementChild.remove();
+});
 onAuthStateChanged(auth, user => {
-  if (!user) return;
+  piriNumberPanel.hidden = !user;
+  if (!user) { clearPiriNumberInbox(); return; }
   success.textContent = 'Você está conectado. Já pode enviar um lançamento abaixo.';
   success.classList.add('show');
   releaseCard.classList.add('show');
