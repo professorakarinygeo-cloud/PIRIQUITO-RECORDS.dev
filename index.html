@@ -241,9 +241,27 @@ checkButton.addEventListener('click', async () => {
 });
 onAuthStateChanged(auth, user => {
   piriNumberPanel.hidden = !user;
-  realSection.hidden = !user || !piriApi;
-  document.querySelector('#piriNumberConnection').textContent = piriApi ? 'servidor configurado; conexão sujeita à autorização.' : 'servidor Python aguardando configuração.';
+  realSection.hidden = true;
+  const piriConnection = document.querySelector('#piriNumberConnection');
+  piriConnection.textContent = piriApi ? 'verificando servidor Python…' : 'servidor Python aguardando configuração.';
   if (!user) { realStatus.textContent = ''; checkButton.disabled = true; }
+  if (user && piriApi) {
+    const uid = user.uid;
+    fetch(piriApi + '/health', {cache:'no-store'})
+      .then(response => { if (!response.ok) throw Error('HTTP ' + response.status); return response.json(); })
+      .then(data => {
+        if (auth.currentUser?.uid !== uid) return;
+        if (data.status === 'ready') {
+          piriConnection.textContent = 'servidor online; teste disponível para a conta autorizada.';
+          realSection.hidden = false;
+        } else {
+          piriConnection.textContent = 'servidor online; recebimento real ainda desativado.';
+        }
+      })
+      .catch(() => {
+        if (auth.currentUser?.uid === uid) piriConnection.textContent = 'não foi possível verificar o servidor; tente novamente mais tarde.';
+      });
+  }
   if (!user) { clearPiriNumberInbox(); return; }
   success.textContent = 'Você está conectado. Já pode enviar um lançamento abaixo.';
   success.classList.add('show');
