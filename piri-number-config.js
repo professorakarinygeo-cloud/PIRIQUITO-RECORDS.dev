@@ -1,2 +1,2 @@
-// Configure somente a URL HTTPS do servidor autorizado.
-window.PIRI_NUMBER_API = "";
+// API HTTPS do PiriNumber hospedada na Vercel.
+window.PIRI_NUMBER_API = "https://pirinumber-api.vercel.app";
