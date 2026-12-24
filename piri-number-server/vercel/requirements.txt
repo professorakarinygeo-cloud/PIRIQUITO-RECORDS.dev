@@ -1,3 +1,5 @@
 Flask>=3.0,<4
 receive-sms==1.0.4
 firebase-admin>=6.5,<8
+twilio>=9,<10
+google-auth>=2,<3
