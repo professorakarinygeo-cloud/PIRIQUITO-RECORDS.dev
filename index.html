@@ -45,7 +45,8 @@ function buyPlan(plan) {
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
 <div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option>Outro</option></select></div></div>
 <div class="form-row"><div><label>Data de lançamento</label><input id="releaseDate" type="date" required></div><div><label>Tipo</label><select id="releaseType"><option>Single</option><option>EP</option><option>Álbum</option></select></div></div>
-<label>Arquivo de áudio</label><input id="releaseAudio" type="file" accept="audio/*" required>
+<label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
+<small id="releaseAudioHelp">Escolha um arquivo em Arquivos (iCloud Drive, No Meu iPhone ou Downloads). Formatos como MP3, WAV, FLAC, M4A, AAC e AIFF são aceitos.</small>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
 <button class="btn dark full">Enviar lançamento agora →</button>
 <div class="release-status" id="releaseSuccess" hidden></div>
@@ -359,6 +360,20 @@ form.addEventListener('submit', async event => {
   }
 });
 
+const releaseAudioInput = document.querySelector('#releaseAudio');
+const supportedAudioExtensions = new Set('flac wav aif aiff aifc mp3 mp4 m4a aac mp2 m4b m4r m4v ogg ogv oga ogx ogm spx opus 3gp amr 3ga awb xwma webm ts tsv tsa'.split(' '));
+function releaseAudioError(file) {
+  if (!file) return '';
+  if (file.size === 0) return 'O arquivo de áudio está vazio. Escolha outro arquivo.';
+  const extension = file.name.split('.').pop().toLowerCase();
+  return supportedAudioExtensions.has(extension) ? '' : 'Formato não aceito pelo Audius. Selecione um áudio MP3, WAV, FLAC, M4A, AAC, AIFF ou outro formato compatível.';
+}
+releaseAudioInput.addEventListener('change', () => {
+  releaseAudioInput.setCustomValidity(releaseAudioError(releaseAudioInput.files[0]));
+  if (!releaseAudioInput.validity.valid && releaseAudioInput.files.length) releaseAudioInput.reportValidity();
+});
+releaseForm.addEventListener('reset', () => releaseAudioInput.setCustomValidity(''));
+
 releaseForm.addEventListener('submit', async event => {
   event.preventDefault();
   const user = auth.currentUser;
@@ -370,6 +385,8 @@ releaseForm.addEventListener('submit', async event => {
   const cover = document.querySelector('#releaseCover').files[0];
   const status = document.querySelector('#releaseSuccess');
   if (!audio || !cover) { alert('Selecione o áudio e a capa.'); return; }
+  const audioError = releaseAudioError(audio);
+  if (audioError) { releaseAudioInput.setCustomValidity(audioError); releaseAudioInput.reportValidity(); return; }
 
   button.disabled = true;
   button.textContent = 'Enviando para Audius…';
