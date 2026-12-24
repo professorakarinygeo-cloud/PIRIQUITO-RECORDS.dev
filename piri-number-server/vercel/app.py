@@ -40,7 +40,7 @@ def add_headers(response):
 @app.get("/health")
 def health():
     return jsonify(service="PiriNumber", status="ready" if settings()[2] else "disabled",
-                   mode="authorized-test-only")
+                   mode="authorized-test-only", twilio="configured" if twilio_settings()[5] else "disabled")
 
 def authorized_db(uid):
     header = request.headers.get("Authorization", "")
@@ -146,3 +146,53 @@ def check():
         return jsonify(received=result)
     except Exception:
         return jsonify(error="Armazenamento de teste indisponível."), 503
+
+def twilio_settings():
+    phone = os.getenv("PIRI_TWILIO_PHONE", "").strip()
+    uid = os.getenv("PIRI_ALLOWED_UID", "").strip()
+    account = os.getenv("PIRI_TWILIO_ACCOUNT_SID", "").strip()
+    key = os.getenv("PIRI_TWILIO_API_KEY_SID", "").strip()
+    secret = os.getenv("PIRI_TWILIO_API_KEY_SECRET", "")
+    ready = bool(uid and secret and re.fullmatch(r"\+[1-9][0-9]{7,14}", phone)
+                 and re.fullmatch(r"AC[0-9a-fA-F]{32}", account)
+                 and re.fullmatch(r"SK[0-9a-fA-F]{32}", key))
+    return phone, uid, account, key, secret, ready
+
+def is_twilio_owner(uid):
+    header = request.headers.get("Authorization", "")
+    if not uid or not header.startswith("Bearer "):
+        return False
+    try:
+        from google.oauth2.id_token import verify_firebase_token
+        from google.auth.transport.requests import Request
+        claims = verify_firebase_token(header[7:], Request(), audience=PROJECT)
+        return (claims.get("iss") == "https://securetoken.google.com/" + PROJECT
+                and secrets.compare_digest(str(claims.get("sub", "")), uid))
+    except Exception:
+        return False
+
+@app.get("/api/twilio/inbox")
+def twilio_inbox():
+    phone, uid, account, key, secret, ready = twilio_settings()
+    if not ready:
+        return jsonify(error="Twilio aguardando configuração privada."), 503
+    if not is_twilio_owner(uid):
+        return jsonify(error="Conta não autorizada."), 403
+    try:
+        from twilio.rest import Client
+        from twilio.http.http_client import TwilioHttpClient
+        client = Client(key, secret, account, http_client=TwilioHttpClient(timeout=10))
+        numbers = client.incoming_phone_numbers.list(phone_number=phone, limit=1)
+        if not numbers or numbers[0].phone_number != phone or not (numbers[0].capabilities or {}).get("sms"):
+            return jsonify(error="O número não está habilitado para SMS nesta conta."), 409
+        records = client.messages.list(to=phone, limit=20, page_size=20)
+        messages = []
+        for item in records:
+            if item.direction != "inbound" or item.to != phone:
+                continue
+            stamp = item.date_sent or item.date_created
+            messages.append({"id": item.sid, "from": item.from_, "body": item.body or "",
+                             "date": stamp.isoformat() if stamp else None})
+        return jsonify(number=phone, messages=messages)
+    except Exception:
+        return jsonify(error="Não foi possível consultar a Twilio. Verifique a chave e o número."), 502
