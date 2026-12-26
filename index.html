@@ -43,8 +43,10 @@ function buyPlan(plan) {
 <h3>Enviar lançamento</h3>
 <p>Conecte sua conta Audius para enviar e publicar o áudio no seu perfil. O site salva os dados do lançamento no Firebase.</p>
 <button id="audiusConnect" type="button" class="btn dark full">Conectar conta Audius</button>
-<a class="btn dark full" href="./audiocom.html">Enviar ao Audio.com</a>
 <p id="audiusStatus" role="status">Audius ainda não conectado.</p>
+<button class="btn dark full" id="audioComConnect" type="button">Conectar conta Audio.com</button>
+<p id="audioComStatus" role="status"></p>
+<a id="audioComTrack" hidden>Abrir faixa no Audio.com</a>
 <form id="releaseForm">
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
 <div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option value="Outro">Outro (World)</option></select></div></div>
@@ -52,7 +54,12 @@ function buyPlan(plan) {
 <label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
 <small id="releaseAudioHelp">Escolha um arquivo em Arquivos (iCloud Drive, No Meu iPhone ou Downloads). Formatos como MP3, WAV, FLAC, M4A, AAC e AIFF são aceitos.</small>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
-<button class="btn dark full">Enviar lançamento agora →</button>
+<button class="btn dark full">Enviar lançamento ao Audius →</button>
+<div style="margin-top: 1rem">
+<label><input style="width:auto" id="audioComListed" type="checkbox"> Mostrar na busca do Audio.com</label>
+<button class="btn dark full" id="audioComSend" type="button" disabled>Enviar MP3 ao Audio.com</button>
+<small>Para Audio.com, use o título e um MP3 de até 3 MiB acima.</small>
+</div>
 <div class="release-status" id="releaseSuccess" hidden></div>
 </form>
 </div>
@@ -473,9 +480,137 @@ releaseForm.addEventListener('submit', async event => {
     }
   } finally {
     button.disabled = false;
-    button.textContent = 'Enviar lançamento agora →';
+    button.textContent = 'Enviar lançamento ao Audius →';
   }
 });
+
+const audioComConnect = document.querySelector('#audioComConnect');
+const audioComSend = document.querySelector('#audioComSend');
+const audioComStatus = document.querySelector('#audioComStatus');
+const audioComTrack = document.querySelector('#audioComTrack');
+const audioComCallback = 'https://piriquitorecords.pp.ua/audiocom.html';
+let audioComSession = null;
+
+function audioComBase64Url(bytes) {
+  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');
+}
+
+async function audioComRequest(body, token) {
+  const headers = {'Content-Type': 'application/json'};
+  if (token) headers.Authorization = 'Bearer ' + token;
+  const response = await fetch('https://piriquito-records-dev.vercel.app/api/audiocom', {
+    method: 'POST', headers, body: JSON.stringify(body)
+  });
+  const result = await response.json().catch(() => ({}));
+  if (!response.ok) throw new Error(result.message || 'Falha na integração com o Audio.com.');
+  return result;
+}
+
+audioComConnect.addEventListener('click', async () => {
+  if (!auth.currentUser) {
+    audioComStatus.textContent = 'Entre na sua conta da Piriquito Records para conectar o Audio.com.';
+    return;
+  }
+  audioComConnect.disabled = true;
+  try {
+    const state = audioComBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const verifier = audioComBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    const hash = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier));
+    sessionStorage.setItem('piriquito-audiocom-oauth', JSON.stringify({state, verifier, uid: auth.currentUser.uid}));
+    const params = new URLSearchParams({
+      client_id: '1885654963258400', redirect_uri: audioComCallback, response_type: 'code',
+      scope: 'public', state, code_challenge: audioComBase64Url(new Uint8Array(hash)),
+      code_challenge_method: 'S256'
+    });
+    location.assign('https://api.audio.com/auth/authorize?' + params);
+  } catch {
+    audioComStatus.textContent = 'Não foi possível abrir o login do Audio.com.';
+    audioComConnect.disabled = false;
+  }
+});
+
+async function restoreAudioComConnection() {
+  if (location.hash !== '#audiocom-return') return;
+  history.replaceState(null, '', location.pathname + location.search + '#releaseCard');
+  audioComConnect.disabled = true;
+  try {
+    const pending = JSON.parse(sessionStorage.getItem('piriquito-audiocom-oauth'));
+    const response = new URLSearchParams(sessionStorage.getItem('piriquito-audiocom-result') || '');
+    sessionStorage.removeItem('piriquito-audiocom-oauth');
+    sessionStorage.removeItem('piriquito-audiocom-result');
+    if (!pending || pending.state !== response.get('state') || response.has('error') || !response.get('code')) {
+      throw new Error('A conexão com o Audio.com foi cancelada ou expirou. Tente novamente.');
+    }
+    await auth.authStateReady();
+    if (auth.currentUser?.uid !== pending.uid) throw new Error('Entre novamente na mesma conta da Piriquito Records.');
+    const result = await audioComRequest({action: 'connect', code: response.get('code'), verifier: pending.verifier});
+    audioComSession = {uid: pending.uid, token: result.access_token};
+    audioComConnect.textContent = 'Trocar conta Audio.com';
+    audioComSend.disabled = false;
+    audioComStatus.textContent = 'Audio.com conectado. Escolha o áudio no formulário abaixo.';
+  } catch (error) {
+    audioComStatus.textContent = error.message;
+  } finally {
+    audioComConnect.disabled = false;
+    releaseCard.scrollIntoView({block: 'start'});
+  }
+}
+restoreAudioComConnection();
+
+onAuthStateChanged(auth, user => {
+  if (!audioComSession || user?.uid === audioComSession.uid) return;
+  audioComSession = null;
+  audioComConnect.textContent = 'Conectar conta Audio.com';
+  audioComSend.disabled = true;
+  audioComStatus.textContent = '';
+  audioComTrack.hidden = true;
+});
+
+audioComSend.addEventListener('click', async () => {
+  const session = audioComSession;
+  if (!session || auth.currentUser?.uid !== session.uid) return;
+  const titleField = document.querySelector('#releaseTitle');
+  const title = titleField.value.trim();
+  const file = document.querySelector('#releaseAudio').files[0];
+  audioComTrack.hidden = true;
+  if (!title || title.length > 150) {
+    audioComStatus.textContent = 'Informe um título de até 150 caracteres no formulário.';
+    titleField.focus();
+    return;
+  }
+  if (!file || !/\.mp3$/i.test(file.name) || file.size === 0 || file.size > 3 * 1024 * 1024) {
+    audioComStatus.textContent = 'Escolha um MP3 de até 3 MiB no campo Arquivo de áudio.';
+    return;
+  }
+
+  audioComSend.disabled = true;
+  audioComConnect.disabled = true;
+  audioComStatus.textContent = 'Enviando faixa ao Audio.com…';
+  try {
+    const data = await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result.split(',')[1]);
+      reader.onerror = () => reject(new Error('Não foi possível ler o MP3.'));
+      reader.readAsDataURL(file);
+    });
+    if (auth.currentUser?.uid !== session.uid || audioComSession !== session) return;
+    const result = await audioComRequest({
+      action: 'upload', name: file.name, title, data, listed: document.querySelector('#audioComListed').checked
+    }, session.token);
+    if (audioComSession !== session) return;
+    audioComStatus.textContent = 'Envio confirmado. O Audio.com pode levar um tempo para processar a faixa.';
+    if (result.url) {
+      audioComTrack.href = result.url;
+      audioComTrack.hidden = false;
+    }
+  } catch (error) {
+    if (audioComSession === session) audioComStatus.textContent = error.message;
+  } finally {
+    audioComSend.disabled = audioComSession !== session;
+    audioComConnect.disabled = false;
+  }
+});
+
 
 const plaqueForm = document.querySelector('#plaqueForm');
 const plaqueMetal = document.querySelector('#plaqueMetal');
