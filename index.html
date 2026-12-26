@@ -47,6 +47,41 @@ function buyPlan(plan) {
 <p id="audiusStatus" role="status">Audius ainda não conectado.</p>
 <button class="btn dark full" id="audioComConnect" type="button">Conectar conta Audio.com</button>
 <p id="audioComStatus" role="status"></p>
+<details>
+<summary>Conferir formato de ISRC</summary>
+<label for="releaseIsrcCheck">ISRC da gravação</label>
+<input id="releaseIsrcCheck" type="text" autocomplete="off" spellcheck="false" aria-describedby="releaseIsrcHelp releaseIsrcStatus">
+<small id="releaseIsrcHelp">Confira um código que você já tem. A conferência verifica apenas o formato.</small>
+<button id="releaseIsrcButton" class="btn dark full" type="button">Conferir formato</button>
+<p id="releaseIsrcStatus" role="status"></p>
+</details>
+<script type="module">
+const input = document.querySelector('#releaseIsrcCheck');
+const button = document.querySelector('#releaseIsrcButton');
+const status = document.querySelector('#releaseIsrcStatus');
+
+input.addEventListener('input', () => { status.textContent = ''; });
+button.addEventListener('click', async () => {
+  const original = input.value;
+  const code = original.trim().replaceAll('-', '').toUpperCase();
+  if (!/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/.test(code)) {
+    status.textContent = 'Formato inválido. Confira o código e tente novamente.';
+    return;
+  }
+
+  button.disabled = true;
+  status.textContent = 'Conferindo…';
+  try {
+    const { validateISRC } = await import('https://cdn.jsdelivr.net/npm/@ssh/isrc@0.1.3/dist/isrc.esm.js');
+    await validateISRC(code);
+    if (input.value === original) status.textContent = 'Formato válido: ' + code;
+  } catch {
+    if (input.value === original) status.textContent = 'A conferência está indisponível. Tente novamente.';
+  } finally {
+    button.disabled = false;
+  }
+});
+</script>
 <form id="releaseForm">
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
 <div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option value="Outro">Outro (World)</option></select></div></div>
