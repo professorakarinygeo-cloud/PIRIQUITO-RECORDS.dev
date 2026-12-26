@@ -1,133 +1,16 @@
 <!doctype html>
 <html lang="pt-BR">
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
 <meta name="referrer" content="no-referrer">
-<title>Enviar ao Audio.com · Piriquito Records</title>
-<style>
-  * { box-sizing: border-box }
-  body { margin: 0; background: #f5f3ff; color: #211740; font: 1rem system-ui }
-  main { max-width: 36rem; margin: 3rem auto; padding: 1.5rem; background: white; border-radius: 1rem }
-  form { margin-top: 1.4rem; display: grid; gap: 1rem }
-  label { display: grid; gap: .35rem }
-  input, button { font: inherit }
-  input[type=text], input[type=file], button { padding: .6rem; border: 1px solid #9888b3; border-radius: .45rem }
-  button { background: #5331a7; color: white; cursor: pointer }
-  button:disabled { opacity: .55; cursor: default }
-  a { color: #5331a7 }
-  #listed { margin-right: .4rem }
-</style>
-<main>
-  <a href="./">Voltar à Piriquito Records</a>
-  <h1>Enviar ao Audio.com</h1>
-  <button id="connect" type="button">Conectar conta Audio.com</button>
-  <form id="upload">
-    <label>Título da faixa <input id="title" type="text" required maxlength="150"></label>
-    <label>Arquivo MP3 (até 3 MiB) <input id="audio" type="file" required accept=".mp3,audio/mpeg"></label>
-    <label style="display:block"><input id="listed" type="checkbox">Mostrar a faixa na busca do Audio.com</label>
-    <button id="send" disabled>Enviar faixa</button>
-  </form>
-  <p id="status" role="status"></p>
-  <a id="track" hidden>Abrir faixa no Audio.com</a>
-</main>
+<title>Audio.com · Piriquito Records</title>
+<p><a href="./#releaseCard">Voltar ao formulário de lançamento</a></p>
 <script>
-const backend = 'https://piriquito-records-dev.vercel.app/api/audiocom'
-const clientId = '1885654963258400'
-const callback = 'https://piriquitorecords.pp.ua/audiocom.html'
-const connect = document.querySelector('#connect')
-const send = document.querySelector('#send')
-const status = document.querySelector('#status')
-const track = document.querySelector('#track')
-const sessionKey = 'piriquito-audiocom-oauth'
-let token
-
-function base64url(bytes) {
-  return btoa(String.fromCharCode(...bytes)).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '')
+const result = new URLSearchParams(location.search);
+const destination = new URL('./#releaseCard', location.href);
+if (result.has('code') || result.has('error')) {
+  sessionStorage.setItem('piriquito-audiocom-result', result.toString());
+  destination.hash = 'audiocom-return';
 }
-
-async function request(body) {
-  const headers = {'Content-Type': 'application/json'}
-  if (token) headers.Authorization = 'Bearer ' + token
-  const response = await fetch(backend, {method: 'POST', headers, body: JSON.stringify(body)})
-  const result = await response.json().catch(() => ({}))
-  if (!response.ok) throw new Error(result.message || 'Falha na integração com o Audio.com.')
-  return result
-}
-
-connect.onclick = async () => {
-  connect.disabled = true
-  try {
-    const state = base64url(crypto.getRandomValues(new Uint8Array(32)))
-    const verifier = base64url(crypto.getRandomValues(new Uint8Array(32)))
-    const challenge = base64url(new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(verifier))))
-    sessionStorage.setItem(sessionKey, JSON.stringify({state, verifier}))
-    const params = new URLSearchParams({client_id: clientId, redirect_uri: callback,
-      response_type: 'code', scope: 'public', state, code_challenge: challenge, code_challenge_method: 'S256'})
-    location.assign('https://api.audio.com/auth/authorize?' + params)
-  } catch {
-    status.textContent = 'Não foi possível iniciar a conexão.'
-    connect.disabled = false
-  }
-}
-
-async function receiveAuthorization() {
-  const params = new URLSearchParams(location.search)
-  if (!params.has('code') && !params.has('error')) return
-
-  history.replaceState(null, '', location.pathname)
-  connect.disabled = true
-  try {
-    const saved = sessionStorage.getItem(sessionKey)
-    sessionStorage.removeItem(sessionKey)
-    const pending = JSON.parse(saved)
-    if (params.has('error') || !pending || pending.state !== params.get('state')) {
-      throw new Error('Autorização cancelada ou inválida. Tente conectar novamente.')
-    }
-    const result = await request({action: 'connect', code: params.get('code'), verifier: pending.verifier})
-    token = result.access_token
-    send.disabled = false
-    connect.textContent = 'Trocar conta Audio.com'
-    status.textContent = 'Conta Audio.com conectada.'
-  } catch (error) {
-    status.textContent = error.message
-  } finally {
-    connect.disabled = false
-  }
-}
-
-document.querySelector('#upload').onsubmit = async event => {
-  event.preventDefault()
-  if (!token || send.disabled) return
-  const file = document.querySelector('#audio').files[0]
-  if (!file || !/\.mp3$/i.test(file.name) || file.size > 3 * 1024 * 1024 || file.size === 0) {
-    status.textContent = 'Selecione um arquivo MP3 de até 3 MiB.'
-    return
-  }
-  send.disabled = true
-  connect.disabled = true
-  track.hidden = true
-  status.textContent = 'Enviando faixa…'
-  try {
-    const data = await new Promise((resolve, reject) => {
-      const reader = new FileReader()
-      reader.onload = () => resolve(reader.result.split(',')[1])
-      reader.onerror = () => reject(new Error('Não foi possível ler o MP3.'))
-      reader.readAsDataURL(file)
-    })
-    const result = await request({action: 'upload', name: file.name, data,
-      title: document.querySelector('#title').value, listed: document.querySelector('#listed').checked})
-    status.textContent = 'Envio confirmado. O Audio.com ainda pode estar processando a faixa.'
-    if (result.url) {
-      track.href = result.url
-      track.hidden = false
-    }
-  } catch (error) {
-    status.textContent = error.message
-  } finally {
-    send.disabled = false
-    connect.disabled = false
-  }
-}
-receiveAuthorization()
+location.replace(destination);
 </script>
 </html>
