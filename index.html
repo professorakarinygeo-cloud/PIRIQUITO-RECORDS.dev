@@ -41,26 +41,21 @@ function buyPlan(plan) {
 <section class="section" id="artista"><div class="heading"><div><div class="eyebrow">Cadastro de artista</div><h2>Coloque seu nome no <span>palco.</span></h2></div></div><div class="artist-box"><form class="form-card" id="artistForm"><h3>Seu perfil artístico</h3><p>Crie sua conta e envie seu primeiro lançamento imediatamente, sem análise manual da Piriquito Records.</p><div class="form-row signup-only"><div><label>Nome do artista</label><input id="artistName" required placeholder="Ex.: Kiwi Wow"></div><div><label>Seu nome</label><input id="artistFullName" required placeholder="Nome completo"></div></div><label>E-mail</label><input id="artistEmail" type="email" required placeholder="artista@email.com"><label>Senha</label><input id="artistPassword" type="password" minlength="6" required placeholder="Mínimo de 6 caracteres"><div class="signup-only"><label>Plano desejado</label><select id="artistPlan"><option value="Grátis">Grátis — R$ 0,00 (Audius)</option><option value="Livre">Livre — R$ 9,00</option><option value="Pro">Pro — R$ 19,00</option><option value="Studio">Studio — R$ 39,00</option><option value="Label">Label — R$ 79,00</option></select><label class="check"><input id="artistConfirm" type="checkbox" required> Confirmo que as informações e os arquivos enviados são meus e estão corretos</label></div><button id="artistSubmit" class="btn pinkbtn full">Criar conta e entrar →</button><button id="loginToggle" type="button" class="outline full">Já tenho conta — entrar</button><div class="success" id="artistSuccess">Conta criada! Você já pode enviar um lançamento abaixo.</div></form>
 <div class="form-card release-card" id="releaseCard">
 <h3>Enviar lançamento</h3>
-<p>Conecte sua conta Audius para enviar e publicar o áudio no seu perfil. O site salva os dados do lançamento no Firebase.</p>
+<p>Conecte suas contas Audius e Audio.com para enviar o lançamento às duas plataformas.</p>
 <button id="audiusConnect" type="button" class="btn dark full">Conectar conta Audius</button>
 <p id="audiusStatus" role="status">Audius ainda não conectado.</p>
 <button class="btn dark full" id="audioComConnect" type="button">Conectar conta Audio.com</button>
 <p id="audioComStatus" role="status"></p>
-<a id="audioComTrack" hidden>Abrir faixa no Audio.com</a>
 <form id="releaseForm">
 <label>Nome do lançamento</label><input id="releaseTitle" required placeholder="Ex.: Meu novo single">
 <div class="form-row"><div><label>Artista</label><input id="releaseArtist" required placeholder="Nome artístico"></div><div><label>Gênero</label><select id="releaseGenre" required><option value="">Selecione</option><option>Pop</option><option>Rap / Hip-hop</option><option>Funk</option><option>Sertanejo</option><option>Rock</option><option>Eletrônica</option><option value="Outro">Outro (World)</option></select></div></div>
 <div class="form-row"><div><label>Data de lançamento</label><input id="releaseDate" type="date" required></div><div><label>Tipo</label><select id="releaseType"><option>Single</option><option>EP</option><option>Álbum</option></select></div></div>
 <label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
-<small id="releaseAudioHelp">Escolha um arquivo em Arquivos (iCloud Drive, No Meu iPhone ou Downloads). Formatos como MP3, WAV, FLAC, M4A, AAC e AIFF são aceitos.</small>
+<small id="releaseAudioHelp">Escolha um MP3 de até 3 MiB para enviar às duas plataformas.</small>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
-<button class="btn dark full">Enviar lançamento ao Audius →</button>
-<div style="margin-top: 1rem">
 <label><input style="width:auto" id="audioComListed" type="checkbox"> Mostrar na busca do Audio.com</label>
-<button class="btn dark full" id="audioComSend" type="button" disabled>Enviar MP3 ao Audio.com</button>
-<small>Para Audio.com, use o título e um MP3 de até 3 MiB acima.</small>
-</div>
-<div class="release-status" id="releaseSuccess" hidden></div>
+<button id="releaseSubmit" class="btn dark full" type="submit">Enviar para todas as plataformas</button>
+<div class="release-status" id="releaseSuccess" role="status" hidden></div>
 </form>
 </div>
 <section class="form-card" id="piriNumber" hidden style="grid-column:1/-1" aria-labelledby="piriNumberTitle">
@@ -390,57 +385,24 @@ const audiusGenres = {
   'Sertanejo': 'Country', 'Rock': 'Rock', 'Eletrônica': 'Electronic',
   'Outro': 'World'
 };
-releaseForm.addEventListener('submit', async event => {
-  event.preventDefault();
-  const user = auth.currentUser;
-  if (!user) { alert('Entre na sua conta antes de enviar o lançamento.'); return; }
-  if (!audiusUser) { alert('Conecte sua conta Audius antes de enviar.'); return; }
-
-  const button = releaseForm.querySelector('button[type="submit"],button:not([type])');
-  if (button.disabled) return;
-  const audio = document.querySelector('#releaseAudio').files[0];
-  const cover = document.querySelector('#releaseCover').files[0];
-  const status = document.querySelector('#releaseSuccess');
-  if (!audio || !cover) { alert('Selecione o áudio e a capa.'); return; }
-  const audioError = releaseAudioError(audio);
-  if (audioError) { releaseAudioInput.setCustomValidity(audioError); releaseAudioInput.reportValidity(); return; }
-  const fields = {
-    title: document.querySelector('#releaseTitle').value.trim(),
-    artist: document.querySelector('#releaseArtist').value.trim(),
-    genre: document.querySelector('#releaseGenre').value,
-    releaseDate: document.querySelector('#releaseDate').value,
-    type: document.querySelector('#releaseType').value
-  };
-  const selectedAccount = audiusUser;
-  let trackId = null;
-  let audiusUrl = '';
-  button.disabled = true;
-  button.textContent = 'Enviando para Audius…';
-  status.hidden = false;
-  status.style.background = '';
-  status.style.color = '';
-  status.textContent = '⏳ Verificando a conta Audius…';
+async function sendReleaseToAudius({audio, cover, fields, user, selectedAccount}) {
+  // OAuth identifies the account; uploads require the public, encoded Audius ID.
+  if (!selectedAccount.handle) throw new Error('Conta Audius sem identificador. Conecte novamente.');
+  const { data: profile } = await audiusSdk.users.getUserByHandle({ handle: selectedAccount.handle });
+  const audiusUserId = profile?.id;
+  if (typeof audiusUserId !== 'string' || !audiusUserId.trim()) {
+    throw new Error('Não foi possível obter o ID da sua conta Audius. Conecte novamente.');
+  }
+  const audioUpload = audiusSdk.uploads.createAudioUpload({
+    file: audio, userId: audiusUserId
+  });
+  const coverUpload = audiusSdk.uploads.createImageUpload({ file: cover, userId: audiusUserId });
+  const [audioResult, coverArtCid] = await Promise.all([audioUpload.start(), coverUpload.start()]);
+  if (!audioResult?.trackCid || !coverArtCid) throw new Error('O Audius não confirmou os arquivos enviados.');
+  if (auth.currentUser?.uid !== user.uid || audiusUser !== selectedAccount) throw new Error('A conta mudou durante o envio. Entre novamente.');
+  let created;
   try {
-    // OAuth identifies the account; uploads require the public, encoded Audius ID.
-    if (!selectedAccount.handle) throw new Error('Conta Audius sem identificador. Conecte novamente.');
-    const { data: profile } = await audiusSdk.users.getUserByHandle({ handle: selectedAccount.handle });
-    const audiusUserId = profile?.id;
-    if (typeof audiusUserId !== 'string' || !audiusUserId.trim()) {
-      throw new Error('Não foi possível obter o ID da sua conta Audius. Conecte novamente.');
-    }
-    status.textContent = '⏳ Enviando áudio e capa ao Audius. Não feche esta página.';
-    const audioUpload = audiusSdk.uploads.createAudioUpload({
-      file: audio, userId: audiusUserId,
-      onProgress: ({ loaded, total }) => {
-        if (total > 0) status.textContent = '⏳ Enviando áudio: ' + Math.min(100, Math.round(loaded / total * 100)) + '%. Não feche a página.';
-      }
-    });
-    const coverUpload = audiusSdk.uploads.createImageUpload({ file: cover, userId: audiusUserId });
-    const [audioResult, coverArtCid] = await Promise.all([audioUpload.start(), coverUpload.start()]);
-    if (!audioResult?.trackCid || !coverArtCid) throw new Error('O Audius não confirmou os arquivos enviados.');
-    if (auth.currentUser?.uid !== user.uid || audiusUser !== selectedAccount) throw new Error('A conta mudou durante o envio. Entre novamente.');
-    status.textContent = '⏳ Registrando a faixa no Audius…';
-    const created = await audiusSdk.tracks.createTrack({
+    created = await audiusSdk.tracks.createTrack({
       userId: audiusUserId,
       metadata: {
         title: fields.title,
@@ -451,12 +413,16 @@ releaseForm.addEventListener('submit', async event => {
         coverArtSizes: coverArtCid
       }
     });
-    trackId = created?.trackId || created?.data?.id || null;
-    if (!trackId) throw new Error('O Audius não retornou o ID da faixa. Confira seu perfil antes de tentar novamente.');
-    audiusUrl = 'https://audius.co/' + encodeURIComponent(selectedAccount.handle);
-    const permalink = created?.data?.permalink;
-    if (typeof permalink === 'string' && permalink.startsWith('/') && !permalink.startsWith('//')) audiusUrl = 'https://audius.co' + permalink;
-    const releaseRef = doc(collection(db, 'releases'));
+  } catch {
+    return {uncertain: true, message: 'confira seu perfil antes de tentar outro envio.'};
+  }
+  const trackId = created?.trackId || created?.data?.id;
+  if (!trackId) return {uncertain: true, message: 'confira seu perfil antes de tentar outro envio.'};
+  let audiusUrl = 'https://audius.co/' + encodeURIComponent(selectedAccount.handle);
+  const permalink = created?.data?.permalink;
+  if (typeof permalink === 'string' && permalink.startsWith('/') && !permalink.startsWith('//')) audiusUrl = 'https://audius.co' + permalink;
+  const releaseRef = doc(collection(db, 'releases'));
+  try {
     await setDoc(releaseRef, {
       ...fields,
       audiusTrackId: trackId,
@@ -467,27 +433,14 @@ releaseForm.addEventListener('submit', async event => {
       status: 'Publicado no Audius',
       createdAt: serverTimestamp()
     });
-    status.textContent = '✅ Faixa registrada no Audius e lançamento salvo. ID: ' + trackId + '. Consulte em: ' + audiusUrl;
-    releaseForm.reset();
-  } catch (error) {
-    status.style.background = '#fce8e6';
-    status.style.color = '#a52625';
-    if (trackId) {
-      status.textContent = 'A faixa foi registrada no Audius (ID: ' + trackId + '), mas não foi possível salvar os dados na Piriquito Records. Confira ' + audiusUrl + ' e não envie novamente para evitar duplicatas. Detalhe: ' + error.message;
-      releaseForm.reset();
-    } else {
-      status.textContent = 'Não foi possível concluir o envio. Detalhe: ' + error.message;
-    }
-  } finally {
-    button.disabled = false;
-    button.textContent = 'Enviar lançamento ao Audius →';
+  } catch {
+    return {message: 'faixa criada, mas o registro no painel falhou.', url: audiusUrl};
   }
-});
+  return {message: 'faixa criada e lançamento salvo.', url: audiusUrl};
+}
 
 const audioComConnect = document.querySelector('#audioComConnect');
-const audioComSend = document.querySelector('#audioComSend');
 const audioComStatus = document.querySelector('#audioComStatus');
-const audioComTrack = document.querySelector('#audioComTrack');
 const audioComCallback = 'https://piriquitorecords.pp.ua/audiocom.html';
 let audioComSession = null;
 
@@ -546,8 +499,8 @@ async function restoreAudioComConnection() {
     const result = await audioComRequest({action: 'connect', code: response.get('code'), verifier: pending.verifier});
     audioComSession = {uid: pending.uid, token: result.access_token};
     audioComConnect.textContent = 'Trocar conta Audio.com';
-    audioComSend.disabled = false;
-    audioComStatus.textContent = 'Audio.com conectado. Escolha o áudio no formulário abaixo.';
+
+    audioComStatus.textContent = 'Audio.com conectado.';
   } catch (error) {
     audioComStatus.textContent = error.message;
   } finally {
@@ -561,56 +514,123 @@ onAuthStateChanged(auth, user => {
   if (!audioComSession || user?.uid === audioComSession.uid) return;
   audioComSession = null;
   audioComConnect.textContent = 'Conectar conta Audio.com';
-  audioComSend.disabled = true;
+
   audioComStatus.textContent = '';
-  audioComTrack.hidden = true;
+
 });
 
-audioComSend.addEventListener('click', async () => {
-  const session = audioComSession;
-  if (!session || auth.currentUser?.uid !== session.uid) return;
-  const titleField = document.querySelector('#releaseTitle');
-  const title = titleField.value.trim();
-  const file = document.querySelector('#releaseAudio').files[0];
-  audioComTrack.hidden = true;
-  if (!title || title.length > 150) {
-    audioComStatus.textContent = 'Informe um título de até 150 caracteres no formulário.';
-    titleField.focus();
-    return;
-  }
-  if (!file || !/\.mp3$/i.test(file.name) || file.size === 0 || file.size > 3 * 1024 * 1024) {
-    audioComStatus.textContent = 'Escolha um MP3 de até 3 MiB no campo Arquivo de áudio.';
-    return;
-  }
+const releaseAttempts = new WeakMap();
+const releaseButton = document.querySelector('#releaseSubmit');
 
-  audioComSend.disabled = true;
-  audioComConnect.disabled = true;
-  audioComStatus.textContent = 'Enviando faixa ao Audio.com…';
+async function sendReleaseToAudioCom({audio, fields, session, listed}) {
+  const data = await new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(reader.result.split(',')[1]);
+    reader.onerror = () => reject(new Error('não foi possível ler o MP3.'));
+    reader.readAsDataURL(audio);
+  });
+  if (auth.currentUser?.uid !== session.uid || audioComSession !== session) {
+    throw new Error('a conta mudou durante o envio.');
+  }
   try {
-    const data = await new Promise((resolve, reject) => {
-      const reader = new FileReader();
-      reader.onload = () => resolve(reader.result.split(',')[1]);
-      reader.onerror = () => reject(new Error('Não foi possível ler o MP3.'));
-      reader.readAsDataURL(file);
-    });
-    if (auth.currentUser?.uid !== session.uid || audioComSession !== session) return;
     const result = await audioComRequest({
-      action: 'upload', name: file.name, title, data, listed: document.querySelector('#audioComListed').checked
+      action: 'upload', name: audio.name, title: fields.title, data, listed
     }, session.token);
-    if (audioComSession !== session) return;
-    audioComStatus.textContent = 'Envio confirmado. O Audio.com pode levar um tempo para processar a faixa.';
-    if (result.url) {
-      audioComTrack.href = result.url;
-      audioComTrack.hidden = false;
-    }
+    return {message: 'envio confirmado. A faixa pode estar em processamento.', url: result.url};
   } catch (error) {
-    if (audioComSession === session) audioComStatus.textContent = error.message;
+    if (error instanceof TypeError || /confirmação falhou|Falha na integração/.test(error.message)) {
+      return {uncertain: true, message: 'confira seu perfil antes de tentar outro envio.'};
+    }
+    throw error;
+  }
+}
+
+releaseForm.addEventListener('submit', async event => {
+  event.preventDefault();
+  if (releaseButton.disabled) return;
+
+  const user = auth.currentUser;
+  const audio = releaseAudioInput.files[0];
+  const cover = document.querySelector('#releaseCover').files[0];
+  const status = document.querySelector('#releaseSuccess');
+  const fields = {
+    title: document.querySelector('#releaseTitle').value.trim(),
+    artist: document.querySelector('#releaseArtist').value.trim(),
+    genre: document.querySelector('#releaseGenre').value,
+    releaseDate: document.querySelector('#releaseDate').value,
+    type: document.querySelector('#releaseType').value
+  };
+  const listed = document.querySelector('#audioComListed').checked;
+  status.hidden = false;
+
+  if (!user) { status.textContent = 'Entre na sua conta antes de enviar.'; return; }
+  if (!audio || !/\.mp3$/i.test(audio.name) || !audio.size || audio.size > 3 * 1024 * 1024 ||
+      audio.name.length > 200 || !fields.title || fields.title.length > 150) {
+    status.textContent = 'Use um MP3 de até 3 MiB, com nome de arquivo de até 200 caracteres e título de até 150.';
+    return;
+  }
+  if (!cover) { status.textContent = 'Selecione a capa para o Audius.'; return; }
+
+  const selectedAccount = audiusUser;
+  const session = audioComSession;
+  const previous = releaseAttempts.get(audio);
+  const attempt = previous?.uid === user.uid ? previous : {uid: user.uid, results: {}};
+  if ((!attempt.results.Audius && !selectedAccount) ||
+      (!attempt.results['Audio.com'] && session?.uid !== user.uid)) {
+    status.textContent = 'Conecte suas contas Audius e Audio.com para enviar às duas plataformas.';
+    return;
+  }
+  releaseAttempts.set(audio, attempt);
+
+  const targets = [
+    ['Audius', () => sendReleaseToAudius({audio, cover, fields, user, selectedAccount})],
+    ['Audio.com', () => sendReleaseToAudioCom({audio, fields, session, listed})]
+  ];
+  releaseButton.disabled = true;
+  audiusConnect.disabled = true;
+  audioComConnect.disabled = true;
+  releaseButton.textContent = 'Enviando lançamento…';
+  status.textContent = 'Enviando às plataformas pendentes. Não feche esta página.';
+
+  try {
+    const pending = targets.filter(([name]) => !attempt.results[name]);
+    const outcomes = await Promise.allSettled(pending.map(([, send]) => send()));
+    const errors = {};
+    outcomes.forEach((outcome, index) => {
+      const name = pending[index][0];
+      if (outcome.status === 'fulfilled') attempt.results[name] = outcome.value;
+      else errors[name] = outcome.reason?.message || 'falha no envio.';
+    });
+    if (auth.currentUser?.uid !== user.uid) return;
+
+    status.replaceChildren();
+    for (const [name] of targets) {
+      const result = attempt.results[name];
+      const line = document.createElement('p');
+      line.textContent = name + ' — ' + (result?.message || errors[name]);
+      if (result?.url) {
+        const link = document.createElement('a');
+        link.href = result.url;
+        link.textContent = ' Abrir faixa';
+        line.append(link);
+      }
+      status.append(line);
+    }
+    const hasErrors = Object.keys(errors).length > 0;
+    if (!hasErrors && targets.every(([name]) => !attempt.results[name]?.uncertain)) {
+      releaseForm.reset();
+    } else if (hasErrors) {
+      const retry = document.createElement('p');
+      retry.textContent = 'Para repetir um envio que falhou, mantenha o arquivo selecionado e use o mesmo botão.';
+      status.append(retry);
+    }
   } finally {
-    audioComSend.disabled = audioComSession !== session;
+    releaseButton.textContent = 'Enviar para todas as plataformas';
+    releaseButton.disabled = false;
+    audiusConnect.disabled = false;
     audioComConnect.disabled = false;
   }
 });
-
 
 const plaqueForm = document.querySelector('#plaqueForm');
 const plaqueMetal = document.querySelector('#plaqueMetal');
