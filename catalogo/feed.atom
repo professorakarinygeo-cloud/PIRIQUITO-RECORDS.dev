@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<feed xmlns="http://www.w3.org/2005/Atom">
+    <author>
+    <name>Bibizarateddyekiwi</name>
+</author>
+
+    <generator uri="https://simonrepp.com/faircamp" version="1.7.0">
+        Faircamp 1.7.0 (856070a)
+    </generator>
+    <id>https://piriquitorecords.pp.ua/catalogo/</id>
+    <link href="https://piriquitorecords.pp.ua/catalogo/feed.atom" rel="self"/>
+    
+    
+    <title>Piriquito Records</title>
+    <updated>2026-12-26T19:20:07.452419326+00:00</updated>
+    <entry>
+    <author>
+    <name>Bibizarateddyekiwi</name>
+    
+</author>
+
+    <id>https://piriquitorecords.pp.ua/catalogo/piriquito-waiting-forever/</id>
+    <link href="https://piriquitorecords.pp.ua/catalogo/piriquito-waiting-forever/" rel="alternate"/>
+    <title>Bibizarateddyekiwi – Piriquito Waiting Forever…</title>
+    
+    <updated>2026-12-26T19:20:07.452419326+00:00</updated>
+</entry>
+
+</feed>

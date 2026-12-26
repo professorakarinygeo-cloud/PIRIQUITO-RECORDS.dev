@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<rss version="2.0" xmlns:atom="http://www.w3.org/2005/Atom" >
+    <channel>
+        <atom:link href="https://piriquitorecords.pp.ua/catalogo/feed.rss" rel="self" type="application/rss+xml"/>
+        <description>Faircamp 1.7</description>
+        <generator>Faircamp 1.7.0 (856070a)</generator>
+        
+        <language>en</language>
+        <lastBuildDate>Sat, 26 Dec 2026 19:20:07 +0000</lastBuildDate>
+        <link>https://piriquitorecords.pp.ua/catalogo/</link>
+        <title>Piriquito Records</title>
+        
+        <item>
+    
+    <guid>https://piriquitorecords.pp.ua/catalogo/piriquito-waiting-forever/</guid>
+    <link>https://piriquitorecords.pp.ua/catalogo/piriquito-waiting-forever/</link>
+    <title>Bibizarateddyekiwi – Piriquito Waiting Forever…</title>
+    
+</item>
+
+    </channel>
+</rss>
