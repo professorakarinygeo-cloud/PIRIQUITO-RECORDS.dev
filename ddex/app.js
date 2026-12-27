@@ -1,4 +1,5 @@
 import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts} from "./core.mjs";
+import {newCertificateId,sha256,certificatePdf,reportForPackage,storeCertificate,findCertificate} from "./certificates.mjs";
 const by=id=>document.getElementById(id), get=id=>by(id).value.trim(), tracks=by("tracks"), form=by("packageForm"), status=by("status");
 const MAX_BYTES=250*1024*1024;
 function notice(message,kind=""){status.textContent=message;status.className="status "+kind;}
@@ -43,10 +44,9 @@ async function coverSize(file){
  try{const img=new Image();await new Promise((resolve,reject)=>{img.onload=resolve;img.onerror=()=>reject(Error("Não foi possível abrir a capa."));img.src=url;});return {width:img.naturalWidth,height:img.naturalHeight};}
  finally{URL.revokeObjectURL(url);}
 }
-function randomId(){return "PR-TEST-"+(globalThis.crypto?.randomUUID?.()||Date.now()+"-"+Math.random().toString(36).slice(2));}
 async function readPackage(){
  if(!form.reportValidity())throw Error("Confira os campos obrigatórios.");
- const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:get("recipient"),recipientDpid:get("recipientDpid"),title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:randomId(),testOnly:true,authorizationDeclared:true};
+ const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:get("recipient"),recipientDpid:get("recipientDpid"),title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:newCertificateId(),testOnly:true,authorizationDeclared:true};
  if(["sender","title","artist","label","genre","pline","cline","recipient"].some(k=>!meta[k]))throw Error("Preencha todos os campos de texto.");
  if(!validBarcode(meta.upc))throw Error("UPC/EAN inválido: confira o número e o dígito verificador.");
  const art=selectedFile(by("cover"),["jpg","jpeg","png"],"uma capa JPG ou PNG");meta.coverPath="resources/cover."+art.ext;
@@ -70,22 +70,84 @@ async function readPackage(){
  meta.cover={...dims,bytes:art.file.size,path:meta.coverPath,sourceName:art.file.name};return {meta,files};
 }
 const testReadme="PIRIQUITO RECORDS — PACOTE DE DESENVOLVIMENTO\n\nEste pacote não foi validado contra XSD nem homologado por um parceiro de distribuição. O XML é um rascunho ERN 4.3.1. Não enviar em produção. O JSON contém os dados coletados, sem credenciais. Confirme o identificador do destinatário, os perfis e códigos permitidos, as exigências de áudio e imagem, os direitos, a licença de implementação e o protocolo de entrega com o parceiro. A interface não transmite nenhum conteúdo ao Spotify.\n";
+async function preflight(){
+ const errors=[];
+ const add=m=>{if(!errors.includes(m))errors.push(m);};
+ for(const el of form.querySelectorAll("input,select")){
+  if(el.validity.valid)continue;
+  const label=el.labels?.[0]?.textContent.trim()||el.id;
+  const row=el.closest(".track"), prefix=row?row.querySelector("h3").textContent+" — ":"";
+  add(prefix+label+": "+(el.validity.valueMissing?"campo obrigatório.":el.validationMessage));
+ }
+ if(get("upc")&&!validBarcode(get("upc")))add("UPC/EAN inválido: confira o dígito verificador.");
+ try{parseTerritories(get("territory"));}catch(e){add(e.message);}
+ for(const id of ["sender","recipient","title","artist","label","genre","pline","cline"])if(!get(id))add((by(id).labels?.[0]?.textContent||id)+": preencha este campo.");
+ const rows=[...tracks.querySelectorAll(".track")],seen=new Set();let size=0;
+ rows.forEach((row,i)=>{
+  const prefix="Faixa "+(i+1)+": ",val=k=>row.querySelector("."+k).value.trim(),isrc=normalizeISRC(val("isrc"));
+  if(isrc&&!validISRC(isrc))add(prefix+"ISRC com formato inválido.");
+  if(isrc&&seen.has(isrc))add(prefix+"ISRC repetido.");
+  seen.add(isrc);
+  if(!val("title")||!val("artist")||!val("composer"))add(prefix+"informe título, artista e compositor.");
+  const f=row.querySelector(".audio").files[0];
+  if(f){size+=f.size;if(!f.size||!/\.(wav|flac|mp3)$/i.test(f.name))add(prefix+"áudio vazio ou formato não aceito.");}
+ });
+ if(get("type")==="Single"&&rows.length!==1)add("Single: este preparador aceita apenas uma faixa.");
+ if(get("type")!=="Single"&&rows.length<2)add("Adicione pelo menos duas faixas para EP ou Álbum.");
+ const cover=by("cover").files[0];
+ if(cover){size+=cover.size;if(!cover.size||!/\.(jpe?g|png)$/i.test(cover.name))add("Capa vazia ou formato não aceito.");
+  else try{const d=await coverSize(cover);if(d.width!==d.height)add("A capa deve ser quadrada.");}catch(e){add(e.message);}
+ }
+ if(size>MAX_BYTES)add("O total ultrapassa 250 MiB.");
+ return errors;
+}
+let activeCertificate=null;
+function showReport(results){
+ const list=by("validationResults");list.replaceChildren();
+ for(const item of results){const li=document.createElement("li");li.className=({Erro:"error",OK:"success",Aviso:"warn",Pendente:"warn"})[item.level]||"";li.textContent=item.level+": "+item.message;list.append(li);}
+ by("validationReport").hidden=false;
+}
+function showCertificate(record){
+ activeCertificate=record;by("certPanel").hidden=false;
+ by("certNumber").textContent=record.id;by("certMeta").textContent=(record.title||"Sem título")+" · "+record.artist+" · "+new Date(record.createdAt).toLocaleString("pt-BR",{timeZone:"America/Sao_Paulo"});
+ by("certSummary").textContent=record.results.filter(x=>x.level==="Erro").length+" erro(s) · "+record.results.filter(x=>x.level==="Aviso").length+" aviso(s) · "+record.results.filter(x=>x.level==="Pendente").length+" pendência(s)";
+ by("certHash").textContent=record.hash;by("certSearch").value=record.id;showReport(record.results);
+}
+function saveFile(data,type,name){
+ const url=URL.createObjectURL(new Blob([data],{type})),a=document.createElement("a");a.href=url;a.download=name;document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
+}
+by("certPdf").addEventListener("click",()=>{if(activeCertificate)saveFile(certificatePdf(activeCertificate),"application/pdf",activeCertificate.id+".pdf");});
+by("certXml").addEventListener("click",()=>{if(activeCertificate)saveFile(activeCertificate.xml,"application/xml",activeCertificate.id+".xml");});
+by("certFind").addEventListener("click",async()=>{
+ const id=get("certSearch").toUpperCase();if(!/^PR-\d{24}$/.test(id)){by("certFindStatus").textContent="Informe o número PR completo.";return;}
+ by("certFind").disabled=true;
+ try{const record=await findCertificate(id);if(!record||await sha256(record.xml)!==record.hash)throw Error("Não encontrado");showCertificate(record);by("certFindStatus").textContent="Certificado encontrado neste navegador.";}
+ catch{by("certFindStatus").textContent="Certificado não encontrado neste navegador ou arquivo indisponível.";}
+ finally{by("certFind").disabled=false;}
+});
+
 async function run(download){
- const buttons=[by("download"),by("preview")];buttons.forEach(b=>b.disabled=true);
- by("xmlPreview").hidden=true;notice("Conferindo dados…");
+ const buttons=[by("download"),by("preview"),by("certFind")];buttons.forEach(b=>b.disabled=true);
+ by("xmlPreview").hidden=true;by("certPanel").hidden=true;by("validationReport").hidden=true;activeCertificate=null;notice("Conferindo dados…");
  try{
+ const errors=await preflight();
+ if(errors.length){showReport(errors.map(message=>({level:"Erro",message})));notice("Corrija os erros abaixo. Nenhum XML ou certificado foi gerado.","error");return;}
  const {meta,files}=await readPackage(),xml=buildDraft(meta);
  const parsed=new DOMParser().parseFromString(xml,"application/xml");
  if(parsed.querySelector("parsererror"))throw Error("O XML gerado não está bem-formado.");
  by("xmlPreview").textContent=xml;by("xmlPreview").hidden=false;
+ const record={id:meta.id,createdAt:meta.created,title:meta.title,artist:meta.artist,releaseType:meta.type,releaseDate:meta.date,isrc:meta.tracks.map(t=>t.isrc).join(", "),upc:meta.upc,xml,hash:await sha256(xml),results:reportForPackage(meta)};
+ let archiveWarning="";
+ try { await storeCertificate(record); } catch {archiveWarning=" O arquivo local de certificados não pôde ser salvo. Baixe o PDF e o XML agora.";}
+ showCertificate(record);
  if(download){
- notice("Montando o ZIP localmente…");const payload=[{name:"README-TESTE.txt",data:testReadme},{name:"metadata.json",data:JSON.stringify(meta,null,2)},{name:"rascunho-ern.xml",data:xml}];
+ notice("Montando o ZIP localmente…");const payload=[{name:"README-TESTE.txt",data:testReadme},{name:"metadata.json",data:JSON.stringify(meta,null,2)},{name:"rascunho-ern.xml",data:xml},{name:record.id+".pdf",data:certificatePdf(record)}];
  for(const item of files)payload.push({name:item.name,data:new Uint8Array(await item.file.arrayBuffer())});
  const blob=new Blob(zipParts(payload),{type:"application/zip"});
  const url=URL.createObjectURL(blob),a=document.createElement("a");a.href=url;a.download=meta.id+".zip";document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),30000);
  }
- notice((download?"ZIP de teste gerado. ":"Prévia XML gerada. ")+"Não foi enviado ao destinatário."+(meta.recipientDpid?"":" DPID do destinatário pendente."),"success");
- }catch(error){notice(error?.message||"Não foi possível preparar o pacote.","error");}
+ notice((download?"ZIP de teste gerado. ":"Prévia XML gerada. ")+"Não foi enviado ao destinatário."+(meta.recipientDpid?"":" DPID do destinatário pendente.")+archiveWarning,"success");
+ }catch(error){notice(error?.message||"Não foi possível preparar o pacote.","error");if(!activeCertificate)showReport([{level:"Erro",message:error?.message||"Falha na geração."}]);}
  finally{buttons.forEach(b=>b.disabled=false);}
 }
 form.addEventListener("submit",event=>{event.preventDefault();run(true);});

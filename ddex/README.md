@@ -9,3 +9,7 @@ Ferramenta estática, sem dependências externas, incorporada ao painel de artis
 Referências: https://ddex.net/standards-2023/release-delivery/ e https://kb.ddex.net/general-implementation-guidance/licensing-the-standards/.
 
 Teste das funções puras: `node --test ddex/core.test.mjs` a partir da raiz.
+
+## Certificados internos PR
+
+Cada XML de teste efetivamente gerado (prévia ou ZIP) recebe um número PR de 24 dígitos aleatórios e um certificado PDF com o SHA-256 do XML, dados do lançamento, erros, alertas e pendências. O ZIP inclui o certificado. Se a pré-validação impedir a geração, a interface apresenta os erros sem emitir um falso certificado. A consulta é local, via IndexedDB, e permite baixar novamente XML e PDF; não é uma verificação pública ou uma certificação oficial. Guarde os arquivos baixados.
