@@ -90,9 +90,35 @@ button.addEventListener('click', async () => {
 <small id="releaseAudioHelp">Escolha um MP3 de até 3 MiB para enviar às duas plataformas.</small>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
 <label><input style="width:auto" id="audioComListed" type="checkbox"> Mostrar na busca do Audio.com</label>
-<button id="releaseSubmit" class="btn dark full" type="submit">Enviar para todas as plataformas</button>
+<button id="releaseSubmit" class="btn dark full" type="submit">Enviar ao Audius e Audio.com</button>
 <div class="release-status" id="releaseSuccess" role="status" hidden></div>
 </form>
+<details id="openMusicPlatforms" style="margin:18px 0">
+<summary><strong>Outras plataformas musicais de código aberto</strong></summary>
+<p>Estas plataformas são independentes. As novas opções ainda não recebem envios automáticos da Piriquito Records; use os links oficiais para publicar diretamente com sua conta e autorização. Não anunciamos integração ativa antes de confirmá-la.</p>
+<ul style="padding-left:20px;line-height:1.7">
+<li><strong>Audius</strong> — envio integrado neste painel. <a href="https://audius.co/" target="_blank" rel="noopener noreferrer">Plataforma</a> · <a href="https://github.com/AudiusProject" target="_blank" rel="noopener noreferrer">Código</a></li>
+<li><strong>Mirlo</strong> — API REST de publicação; autorização do aplicativo pendente. <a href="https://mirlo.space/" target="_blank" rel="noopener noreferrer">Publicar no site</a> · <a href="https://github.com/funmusicplace/mirlo" target="_blank" rel="noopener noreferrer">Código</a> · <a href="https://docs.mirlo.space/api/" target="_blank" rel="noopener noreferrer">API</a> · <a href="./integrations/mirlo/" target="_blank" rel="noopener noreferrer">Solicitar conexão</a></li>
+<li><strong>Open Audio (Funkwhale)</strong> — publicação em canais de artistas; API documentada, integração e permissão da instância a confirmar. <a href="https://open.audio/" target="_blank" rel="noopener noreferrer">Plataforma</a> · <a href="https://dev.funkwhale.audio/funkwhale/funkwhale" target="_blank" rel="noopener noreferrer">Código oficial</a> · <a href="https://docs.funkwhale.audio/developer/api/" target="_blank" rel="noopener noreferrer">API</a></li>
+<li><strong>Rauversion</strong> — faixas e álbuns; API de publicação externa ainda não verificada. <a href="https://rauversion.com/" target="_blank" rel="noopener noreferrer">Plataforma</a> · <a href="https://github.com/rauversion/rauversion" target="_blank" rel="noopener noreferrer">Código</a></li>
+<li><strong>Bandwagon</strong> — rede musical independente; API de publicação externa ainda não verificada. <a href="https://bandwagon.fm/" target="_blank" rel="noopener noreferrer">Plataforma</a> · <a href="https://github.com/EmissarySocial/bandwagon" target="_blank" rel="noopener noreferrer">Código</a></li>
+</ul>
+<button id="copyOpenMusicMetadata" type="button" class="outline full">Copiar dados do lançamento para publicação externa</button>
+<textarea id="openMusicMetadata" rows="5" readonly hidden aria-label="Dados do lançamento"></textarea>
+<p id="openMusicStatus" role="status"></p>
+</details>
+<script>
+document.getElementById('copyOpenMusicMetadata').addEventListener('click', async () => {
+  const fields = [['Título','releaseTitle'],['Artista','releaseArtist'],['Gênero','releaseGenre'],['Data','releaseDate'],['Tipo','releaseType']];
+  const values = fields.map(([label,id]) => label + ': ' + (document.getElementById(id)?.value.trim() || ''));
+  const area = document.getElementById('openMusicMetadata');
+  const status = document.getElementById('openMusicStatus');
+  area.value = values.join('\n');
+  area.hidden = false;
+  try { await navigator.clipboard.writeText(area.value); status.textContent = 'Dados copiados. Abra a plataforma desejada e envie os arquivos originais diretamente.'; }
+  catch { area.focus(); area.select(); status.textContent = 'Copie os dados do campo acima e envie os arquivos na plataforma escolhida.'; }
+});
+</script>
 </div>
 <section class="form-card" id="piriNumber" hidden style="grid-column:1/-1" aria-labelledby="piriNumberTitle">
   <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap"><h3 id="piriNumberTitle" style="margin:0">📱 PiriNumber</h3><span style="background:#f5cc55;color:#241d31;border-radius:99px;padding:6px 12px;font-weight:800;font-size:12px">MODO DE TESTE</span></div>
@@ -661,7 +687,7 @@ releaseForm.addEventListener('submit', async event => {
       status.append(retry);
     }
   } finally {
-    releaseButton.textContent = 'Enviar para todas as plataformas';
+    releaseButton.textContent = 'Enviar ao Audius e Audio.com';
     releaseButton.disabled = false;
     audiusConnect.disabled = false;
     audioComConnect.disabled = false;

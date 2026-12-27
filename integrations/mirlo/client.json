@@ -1,0 +1,17 @@
+{
+  "client_id": "https://piriquitorecords.pp.ua/integrations/mirlo/client.json",
+  "client_name": "Piriquito Records",
+  "client_uri": "https://piriquitorecords.pp.ua",
+  "logo_uri": "https://piriquitorecords.pp.ua/favicon.png",
+  "redirect_uris": [
+    "https://piriquitorecords.pp.ua/integrations/mirlo/"
+  ],
+  "application_type": "web",
+  "grant_types": [
+    "authorization_code"
+  ],
+  "response_types": [
+    "code"
+  ],
+  "token_endpoint_auth_method": "none"
+}

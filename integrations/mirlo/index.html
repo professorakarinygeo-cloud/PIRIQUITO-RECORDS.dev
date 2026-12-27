@@ -1,0 +1,42 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Conectar Mirlo | Piriquito Records</title><style>body{font:16px system-ui,sans-serif;background:#f9f4ff;color:#241d31;margin:0;padding:24px}main{max-width:640px;margin:auto;background:white;padding:24px;border-radius:20px}button,a{font:inherit}button{background:#241d31;color:white;padding:12px 20px;border:0;border-radius:12px;cursor:pointer}button:disabled{opacity:.5}p{line-height:1.5}#status{padding:12px;background:#f3edfa;border-radius:12px}</style></head>
+<body><main><a href="../../index.html#artista">Voltar ao painel</a><h1>Conectar conta Mirlo</h1><p>Etapa experimental: solicita autorização oficial para a Piriquito Records. A Mirlo exige aprovação da instância antes de liberar tokens. Esta página ainda não publica músicas.</p><p>Você entrará diretamente na Mirlo, sem compartilhar sua senha com a Piriquito Records.</p><button id="connect" type="button">Solicitar autorização na Mirlo</button><p id="status" role="status">Aguardando conexão.</p><p><a href="https://docs.mirlo.space/api/oauth" target="_blank" rel="noopener noreferrer">Documentação oficial</a></p></main>
+<script type="module">
+const issuer='https://mirlo.space';
+const redirect='https://piriquitorecords.pp.ua/integrations/mirlo/';
+const clientId='https://piriquitorecords.pp.ua/integrations/mirlo/client.json';
+const button=document.querySelector('#connect'), status=document.querySelector('#status');
+const key='piriquito-mirlo-pkce';
+const random=()=>Array.from(crypto.getRandomValues(new Uint8Array(32)), b=>b.toString(16).padStart(2,'0')).join('');
+const challenge=async value=>btoa(String.fromCharCode(...new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(value))))).replaceAll('+','-').replaceAll('/','_').replaceAll('=','');
+button.addEventListener('click',async()=>{
+  if(location.origin!==new URL(redirect).origin){location.assign(redirect);return;}
+  button.disabled=true;
+  try{
+    const state=random(), verifier=random();
+    sessionStorage.setItem(key,JSON.stringify({state,verifier,created:Date.now()}));
+    const params=new URLSearchParams({client_id:clientId,response_type:'code',redirect_uri:redirect,scope:'api',state,code_challenge:await challenge(verifier),code_challenge_method:'S256'});
+    location.assign(issuer+'/auth/oidc/auth?'+params);
+  }catch{status.textContent='Não foi possível iniciar a autorização. Tente em um navegador atualizado.';button.disabled=false;}
+});
+const params=new URLSearchParams(location.search);
+if(params.has('code')||params.has('error')){
+  button.disabled=true;
+  history.replaceState(null,'',location.pathname);
+  try{
+    const session=JSON.parse(sessionStorage.getItem(key)||'null');
+    sessionStorage.removeItem(key);
+    if(!session||session.state!==params.get('state')||Date.now()-session.created>15*60*1000) throw Error('Solicitação inválida ou expirada. Inicie novamente.');
+    if(params.has('error')) throw Error('A Mirlo não autorizou a conexão. Se o aplicativo estiver pendente, solicite aprovação pelo site da Mirlo.');
+    if(params.get('iss')!==issuer) throw Error('Retorno de autorização inválido.');
+    const result=await fetch(issuer+'/auth/oidc/token',{method:'POST',headers:{'Content-Type':'application/x-www-form-urlencoded'},body:new URLSearchParams({grant_type:'authorization_code',code:params.get('code'),redirect_uri:redirect,code_verifier:session.verifier,client_id:clientId})});
+    if(!result.ok) throw Error('A Mirlo não confirmou a autorização. Verifique a aprovação e tente novamente.');
+    const token=await result.json();
+    if(!token.access_token) throw Error('Autorização sem token válido.');
+    const response=await fetch(issuer+'/v1/manage/artists',{headers:{Authorization:'Bearer '+token.access_token}});
+    if(!response.ok) throw Error('A autorização foi recebida, mas o acesso aos artistas não foi confirmado.');
+    status.textContent='Autorização e acesso à API confirmados. O token não foi salvo; o envio automático ainda está em desenvolvimento.';
+  }catch(e){status.textContent=e instanceof TypeError?'Não foi possível acessar a API pelo navegador. A conexão permanece não confirmada.':e.message;}
+  finally{button.disabled=false;}
+}
+</script></body></html>
