@@ -12,17 +12,50 @@ const app=initializeApp({
   appId: "1:421283155949:web:e9e53e328364058e22e1e4",
   measurementId: "G-0DEKBM37M5"
 }),auth=getAuth(app),db=getFirestore(app);
+function withTimeout(promise, milliseconds){
+ let timer;
+ const timeout=new Promise((_,reject)=>{timer=setTimeout(()=>reject(Error("Tempo de consulta esgotado.")),milliseconds);});
+ return Promise.race([promise,timeout]).finally(()=>clearTimeout(timer));
+}
 export function watchCatalog(callback){
+ let request=0;
+ let disposed=false;
+ let authSettled=false;
  const load=async user=>{
+  authSettled=true;
+  clearTimeout(authTimer);
+  const current=++request;
   if(!user){callback({user:null,items:[]});return;}
-  const uid=user.uid;callback({user,items:[],loading:true});
-  const [local,cloud]=await Promise.allSettled([listLocalReleases(uid),getDocs(query(collection(db,"releases"),where("artistUid","==",uid)))]);
-  if(auth.currentUser?.uid!==uid)return;
-  const items=mergeCatalog(cloud.status==="fulfilled"?cloud.value.docs.map(d=>({id:d.id,data:d.data()})).filter(r=>r.data.artistUid===uid&&r.data.recordType!=="ddexCertificate"&&typeof r.data.title==="string"&&typeof r.data.artist==="string"):[],local.status==="fulfilled"?local.value:[]);
-  callback({user,items,cloudError:cloud.status!=="fulfilled",localError:local.status!=="fulfilled"});
+  const uid=user.uid;
+  const state={user,items:[],loading:true};
+  callback({...state});
+  let local=[],cloud=[];
+  const publish=()=>{
+   if(disposed||current!==request||auth.currentUser?.uid!==uid)return;
+   callback({...state,items:mergeCatalog(cloud,local)});
+  };
+  const readLocal=withTimeout(listLocalReleases(uid),4000)
+   .then(records=>{local=records;},()=>{state.localError=true;})
+   .finally(publish);
+  const readCloud=withTimeout(getDocs(query(collection(db,"releases"),where("artistUid","==",uid))),10000)
+   .then(snapshot=>{
+    cloud=snapshot.docs.map(d=>({id:d.id,data:d.data()})).filter(r=>r.data.artistUid===uid&&r.data.recordType!=="ddexCertificate");
+   }).catch(()=>{state.cloudError=true;}).finally(publish);
+  await Promise.all([readLocal,readCloud]);
+  state.loading=false;
+  publish();
  };
- const unsubscribe=onAuthStateChanged(auth,load);
- return {refresh:()=>load(auth.currentUser),unsubscribe};
+ const showAuthError=()=>callback({user:null,items:[],authError:true});
+ const authTimer=setTimeout(showAuthError,10000);
+ const unsubscribe=onAuthStateChanged(auth,load,()=>{
+  clearTimeout(authTimer);
+  ++request;
+  showAuthError();
+ });
+ return {
+  refresh:()=>authSettled?load(auth.currentUser):auth.authStateReady().then(()=>{if(!disposed)return load(auth.currentUser);},showAuthError),
+  unsubscribe:()=>{disposed=true;clearTimeout(authTimer);unsubscribe();}
+ };
 }
 export function currentUid(){return auth.currentUser?.uid||null;}
 export async function recoverAudiusMetadata(data){
