@@ -113,7 +113,10 @@ button.addEventListener('click', async () => {
 <button type="button" class="btn dark" id="pvExport">Criar vídeo em HD</button>
 <button type="button" class="btn" id="pvCancel" hidden>Cancelar</button>
 <a class="btn" id="pvDownload" hidden>Baixar visualizer ↓</a>
+<button type="button" class="outline" id="pvYouTubeConnect" hidden>Conectar YouTube</button>
+<button type="button" class="btn dark" id="pvYouTubeUpload" hidden>Enviar vídeo privado ao YouTube</button>
 </div>
+<p id="pvYouTubeStatus" role="status" aria-live="polite"></p>
 <p id="pvStatus" role="status" aria-live="polite"></p>
 <p>Vídeo 16:9, com o áudio selecionado e barras sincronizadas. A criação leva aproximadamente a duração da música e ocorre no seu navegador.</p>
 </div>
@@ -1053,6 +1056,7 @@ plaqueForm.addEventListener('submit', async event => {
 });
 document.querySelectorAll('.links a').forEach(a => a.addEventListener('click', () => document.querySelector('.links').classList.remove('open')));
 </script>
-<script src="./visualizer.js?v=1" defer></script>
+<script src="https://accounts.google.com/gsi/client" async></script>
+<script src="./visualizer.js?v=youtube-1" defer></script>
 </body>
 </html>
