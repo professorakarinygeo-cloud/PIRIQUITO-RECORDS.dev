@@ -94,18 +94,10 @@ button.addEventListener('click', async () => {
 <div class="release-status" id="releaseSuccess" role="status" hidden></div>
 </form>
 <details id="ddexPreparation" style="margin:18px 0">
-<summary><strong>Preparar lançamento DDEX (teste)</strong></summary>
-<p>Gere um pacote de desenvolvimento com metadados, áudio, capa e XML de rascunho. Não é distribuição ativa para Spotify: o envio depende da aprovação e homologação do parceiro.</p>
-<a id="openDDEX" class="outline full" href="./ddex/">Abrir preparador DDEX →</a>
-<script>
-document.getElementById('openDDEX').addEventListener('click',()=>{
-  try {
-    const mapping={title:'releaseTitle',artist:'releaseArtist',genre:'releaseGenre',date:'releaseDate',type:'releaseType',isrc:'releaseIsrcCheck'};
-    const values=Object.fromEntries(Object.entries(mapping).map(([key,id])=>[key,document.getElementById(id)?.value||'']));
-    sessionStorage.setItem('pr-ddex-prefill',JSON.stringify(values));
-  } catch {}
-});
-</script>
+<summary><strong>Gerar DDEX dos meus lançamentos</strong></summary>
+<p>Escolha um lançamento existente. Os metadados e os arquivos disponíveis serão reaproveitados automaticamente. O preparador gera apenas um pacote de teste e o certificado PR, sem entrega ao Spotify.</p>
+<a id="openDDEX" class="outline full" href="./ddex/">Abrir meus lançamentos no DDEX →</a>
+<p id="ddexOpenStatus" role="status"></p>
 </details>
 <details id="openMusicPlatforms" style="margin:18px 0">
 <summary><strong>Outras plataformas musicais de código aberto</strong></summary>
@@ -195,6 +187,7 @@ document.getElementById('copyOpenMusicMetadata').addEventListener('click', async
 import { initializeApp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import { getAuth, createUserWithEmailAndPassword, signInWithEmailAndPassword, onAuthStateChanged, signOut, updateProfile } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import { getFirestore, doc, setDoc, addDoc, collection, serverTimestamp } from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
+import { rememberRelease } from "./ddex/vault.mjs";
 
 
 const firebaseConfig = {
@@ -443,6 +436,37 @@ form.addEventListener('submit', async event => {
 });
 
 const releaseAudioInput = document.querySelector('#releaseAudio');
+const localReleaseIds = new WeakMap();
+function capturedReleaseFields() {
+  const fields = {
+    title: document.querySelector('#releaseTitle').value.trim(),
+    artist: document.querySelector('#releaseArtist').value.trim(),
+    genre: document.querySelector('#releaseGenre').value,
+    releaseDate: document.querySelector('#releaseDate').value,
+    type: document.querySelector('#releaseType').value
+  };
+  const isrc = document.querySelector('#releaseIsrcCheck').value.trim().replace(/[\s-]/g,'').toUpperCase();
+  if (/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/.test(isrc) && document.querySelector('#releaseIsrcStatus').textContent === 'Formato válido: '+isrc) fields.isrc=isrc;
+  return fields;
+}
+function localReleaseId(audio,user) {
+  const prev=localReleaseIds.get(audio);
+  if(prev?.uid===user.uid)return prev.id;
+  const id=doc(collection(db,'releases')).id;
+  localReleaseIds.set(audio,{uid:user.uid,id});
+  return id;
+}
+const openDDEX=document.querySelector('#openDDEX');
+openDDEX.addEventListener('click',async event=>{
+  event.preventDefault();
+  const user=auth.currentUser, audio=releaseAudioInput.files[0],cover=document.querySelector('#releaseCover').files[0],fields=capturedReleaseFields();
+  if(!user||!audio||!cover||!fields.title||!fields.artist){location.href='./ddex/';return;}
+  const id=localReleaseId(audio,user),msg=document.querySelector('#ddexOpenStatus');
+  msg.textContent='Reaproveitando os arquivos já selecionados…';
+  try{await rememberRelease(user.uid,id,fields,audio,cover);if(auth.currentUser?.uid!==user.uid)return;location.href='./ddex/?release='+encodeURIComponent(id);}
+  catch{msg.textContent='Não foi possível guardar os originais neste navegador. Abra o preparador para consultar os lançamentos já registrados.';}
+});
+
 const supportedAudioExtensions = new Set('flac wav aif aiff aifc mp3 mp4 m4a aac mp2 m4b m4r m4v ogg ogv oga ogx ogm spx opus 3gp amr 3ga awb xwma webm ts tsv tsa'.split(' '));
 function releaseAudioError(file) {
   if (!file) return '';
@@ -461,7 +485,7 @@ const audiusGenres = {
   'Sertanejo': 'Country', 'Rock': 'Rock', 'Eletrônica': 'Electronic',
   'Outro': 'World'
 };
-async function sendReleaseToAudius({audio, cover, fields, user, selectedAccount}) {
+async function sendReleaseToAudius({audio, cover, fields, user, selectedAccount, releaseRef}) {
   // OAuth identifies the account; uploads require the public, encoded Audius ID.
   if (!selectedAccount.handle) throw new Error('Conta Audius sem identificador. Conecte novamente.');
   const { data: profile } = await audiusSdk.users.getUserByHandle({ handle: selectedAccount.handle });
@@ -497,7 +521,6 @@ async function sendReleaseToAudius({audio, cover, fields, user, selectedAccount}
   let audiusUrl = 'https://audius.co/' + encodeURIComponent(selectedAccount.handle);
   const permalink = created?.data?.permalink;
   if (typeof permalink === 'string' && permalink.startsWith('/') && !permalink.startsWith('//')) audiusUrl = 'https://audius.co' + permalink;
-  const releaseRef = doc(collection(db, 'releases'));
   try {
     await setDoc(releaseRef, {
       ...fields,
@@ -629,13 +652,7 @@ releaseForm.addEventListener('submit', async event => {
   const audio = releaseAudioInput.files[0];
   const cover = document.querySelector('#releaseCover').files[0];
   const status = document.querySelector('#releaseSuccess');
-  const fields = {
-    title: document.querySelector('#releaseTitle').value.trim(),
-    artist: document.querySelector('#releaseArtist').value.trim(),
-    genre: document.querySelector('#releaseGenre').value,
-    releaseDate: document.querySelector('#releaseDate').value,
-    type: document.querySelector('#releaseType').value
-  };
+  const fields = capturedReleaseFields();
   const listed = document.querySelector('#audioComListed').checked;
   status.hidden = false;
 
@@ -657,9 +674,10 @@ releaseForm.addEventListener('submit', async event => {
     return;
   }
   releaseAttempts.set(audio, attempt);
+  const releaseRef=doc(db,'releases',localReleaseId(audio,user));
 
   const targets = [
-    ['Audius', () => sendReleaseToAudius({audio, cover, fields, user, selectedAccount})],
+    ['Audius', () => sendReleaseToAudius({audio, cover, fields, user, selectedAccount, releaseRef})],
     ['Audio.com', () => sendReleaseToAudioCom({audio, fields, session, listed})]
   ];
   releaseButton.disabled = true;
@@ -669,6 +687,9 @@ releaseForm.addEventListener('submit', async event => {
   status.textContent = 'Enviando às plataformas pendentes. Não feche esta página.';
 
   try {
+    let localArchiveFailed=false;
+    try { await rememberRelease(user.uid,releaseRef.id,fields,audio,cover); } catch { localArchiveFailed=true; }
+    if(auth.currentUser?.uid!==user.uid)return;
     const pending = targets.filter(([name]) => !attempt.results[name]);
     const outcomes = await Promise.allSettled(pending.map(([, send]) => send()));
     const errors = {};
@@ -692,9 +713,12 @@ releaseForm.addEventListener('submit', async event => {
       }
       status.append(line);
     }
+    if(localArchiveFailed){const note=document.createElement('p');note.textContent='Os arquivos originais não puderam ser guardados neste navegador para reutilização no DDEX.';status.append(note);}
     const hasErrors = Object.keys(errors).length > 0;
     if (!hasErrors && targets.every(([name]) => !attempt.results[name]?.uncertain)) {
       releaseForm.reset();
+      document.querySelector('#releaseIsrcCheck').value='';
+      document.querySelector('#releaseIsrcStatus').textContent='';
     } else if (hasErrors) {
       const retry = document.createElement('p');
       retry.textContent = 'Para repetir um envio que falhou, mantenha o arquivo selecionado e use o mesmo botão.';
