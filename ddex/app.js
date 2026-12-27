@@ -1,5 +1,6 @@
 import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts} from "./core.mjs";
 import {newCertificateId,sha256,certificatePdf,reportForPackage,storeCertificate,findCertificate} from "./certificates.mjs";
+import {issueCatalogDraft} from "./catalog.mjs";
 const by=id=>document.getElementById(id), get=id=>by(id).value.trim(), tracks=by("tracks"), form=by("packageForm"), status=by("status");
 const MAX_BYTES=250*1024*1024;
 function notice(message,kind=""){status.textContent=message;status.className="status "+kind;}
@@ -127,7 +128,7 @@ by("certFind").addEventListener("click",async()=>{
 });
 
 async function run(download){
- const buttons=[by("download"),by("preview"),by("certFind")];buttons.forEach(b=>b.disabled=true);
+ const buttons=[by("download"),by("preview"),by("certFind"),by("catalogGenerate")];buttons.forEach(b=>b.disabled=true);
  by("xmlPreview").hidden=true;by("certPanel").hidden=true;by("validationReport").hidden=true;activeCertificate=null;notice("Conferindo dados…");
  try{
  const errors=await preflight();
@@ -148,7 +149,7 @@ async function run(download){
  }
  notice((download?"ZIP de teste gerado. ":"Prévia XML gerada. ")+"Não foi enviado ao destinatário."+(meta.recipientDpid?"":" DPID do destinatário pendente.")+archiveWarning,"success");
  }catch(error){notice(error?.message||"Não foi possível preparar o pacote.","error");if(!activeCertificate)showReport([{level:"Erro",message:error?.message||"Falha na geração."}]);}
- finally{buttons.forEach(b=>b.disabled=false);}
+ finally{buttons.forEach(b=>b.disabled=false);by("catalogGenerate").disabled=!by("catalogRelease").value;}
 }
 form.addEventListener("submit",event=>{event.preventDefault();run(true);});
 by("preview").addEventListener("click",()=>run(false));
@@ -157,3 +158,58 @@ let preset={};
 try{preset=JSON.parse(sessionStorage.getItem("pr-ddex-prefill")||"{}");sessionStorage.removeItem("pr-ddex-prefill");}catch{}
 for(const k of ["title","artist","genre","date","type"])if(typeof preset[k]==="string")by(k).value=preset[k];
 addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc:preset.isrc});
+
+
+let catalogUser=null,catalogRecords=new Map(),catalogVersion=0;
+const catalogStatus=by("catalogStatus"),catalogSelect=by("catalogRelease"),catalogGenerate=by("catalogGenerate");
+function clearCatalog(){catalogRecords.clear();catalogSelect.replaceChildren(new Option("Selecione um lançamento",""));catalogGenerate.disabled=true;}
+catalogSelect.addEventListener("change",()=>{catalogGenerate.disabled=!catalogRecords.has(catalogSelect.value);});
+async function setupCatalog(){
+ try {
+  const [firebase,authSdk,dbSdk]=await Promise.all([
+   import("https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js"),
+   import("https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js"),
+   import("https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js")
+  ]);
+  const app=firebase.initializeApp({apiKey:"AIzaSyCwHx0K_0bFYVtZswH_5PUoAfya4724Lmg",authDomain:"piriquito-records-9de28.firebaseapp.com",projectId:"piriquito-records-9de28",storageBucket:"piriquito-records-9de28.firebasestorage.app",messagingSenderId:"421283155949",appId:"1:421283155949:web:e9e53e328364058e22e1e4"});
+  const auth=authSdk.getAuth(app),db=dbSdk.getFirestore(app);
+  async function loadCatalog(){
+   const version=++catalogVersion;
+   clearCatalog();catalogUser=auth.currentUser;
+   if(!catalogUser){catalogStatus.textContent="Entre na sua conta pelo painel do artista para acessar seus lançamentos.";return;}
+   const uid=catalogUser.uid;
+   catalogStatus.textContent="Carregando seus lançamentos…";
+   try{
+    const q=dbSdk.query(dbSdk.collection(db,"releases"),dbSdk.where("artistUid","==",uid));
+    const snap=await dbSdk.getDocs(q);
+    if(version!==catalogVersion||auth.currentUser?.uid!==uid)return;
+    const records=snap.docs.map(d=>({...d.data(),id:d.id})).filter(r=>r.artistUid===uid&&typeof r.title==="string"&&typeof r.artist==="string"&&r.recordType!=="ddexCertificate");
+    records.sort((a,b)=>(b.createdAt?.seconds||0)-(a.createdAt?.seconds||0));
+    for(const r of records){catalogRecords.set(r.id,r);catalogSelect.append(new Option(r.title+" — "+r.artist,r.id));}
+    if(records.length){catalogSelect.value=records[0].id;catalogGenerate.disabled=false;catalogStatus.textContent=records.length+" lançamento(s) encontrado(s).";}
+    else catalogStatus.textContent="Nenhum lançamento salvo nesta conta. Você pode usar o preparador manual abaixo.";
+   }catch{if(version===catalogVersion)catalogStatus.textContent="Não foi possível carregar o catálogo. Verifique a conexão e sua conta.";}
+  }
+  authSdk.onAuthStateChanged(auth,()=>{loadCatalog();});
+  by("catalogRefresh").addEventListener("click",loadCatalog);
+ }catch{catalogStatus.textContent="Catálogo indisponível. O preparador manual continua disponível.";}
+}
+catalogGenerate.addEventListener("click",async()=>{
+ const entry=catalogRecords.get(catalogSelect.value),uid=catalogUser?.uid,version=catalogVersion;
+ if(!entry||!uid)return;
+ catalogGenerate.disabled=true;by("download").disabled=true;by("preview").disabled=true;by("certFind").disabled=true;
+ catalogStatus.textContent="Gerando XML preliminar e certificado PR…";
+ try{
+  const r=await issueCatalogDraft(entry,{name:get("sender"),dpid:get("senderDpid")},{name:get("recipient"),dpid:get("recipientDpid")});
+  if(version!==catalogVersion||uid!==catalogUser?.uid)return;
+  const parsed=new DOMParser().parseFromString(r.xml,"application/xml");if(parsed.querySelector("parsererror"))throw Error("XML inválido.");
+  let archiveWarning="";
+  try{await storeCertificate(r);}catch{archiveWarning=" Histórico local indisponível; baixe os arquivos agora.";}
+  if(version!==catalogVersion||uid!==catalogUser?.uid)return;
+  showCertificate(r);by("xmlPreview").textContent=r.xml;by("xmlPreview").hidden=false;
+  catalogStatus.textContent="Certificado emitido. Nenhum áudio/capa foi reenviado. Confira as pendências."+archiveWarning;
+  by("certPanel").scrollIntoView({behavior:"smooth",block:"start"});
+ }catch(e){catalogStatus.textContent=e.message||"Não foi possível emitir o certificado.";}
+ finally{catalogGenerate.disabled=!catalogRecords.has(catalogSelect.value);by("download").disabled=false;by("preview").disabled=false;by("certFind").disabled=false;}
+});
+setupCatalog();

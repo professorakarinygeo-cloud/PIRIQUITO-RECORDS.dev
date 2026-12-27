@@ -13,3 +13,9 @@ Teste das funções puras: `node --test ddex/core.test.mjs` a partir da raiz.
 ## Certificados internos PR
 
 Cada XML de teste efetivamente gerado (prévia ou ZIP) recebe um número PR de 24 dígitos aleatórios e um certificado PDF com o SHA-256 do XML, dados do lançamento, erros, alertas e pendências. O ZIP inclui o certificado. Se a pré-validação impedir a geração, a interface apresenta os erros sem emitir um falso certificado. A consulta é local, via IndexedDB, e permite baixar novamente XML e PDF; não é uma verificação pública ou uma certificação oficial. Guarde os arquivos baixados.
+
+## Emissão via catálogo do artista
+
+Na seção inicial de `/ddex/`, artistas autenticados podem selecionar um lançamento salvo na coleção `releases` do Firebase. A consulta usa o UID do usuário e as regras de leitura existentes. A emissão reutiliza os metadados armazenados e gera certificado PR e XML preliminar em modo somente metadados, sem reenviar áudio/capa. Identificadores ausentes são relatados como erros, nunca gerados artificialmente. Esse XML não é um pacote de entrega validado; use o fluxo manual de ZIP para preparar arquivos originais. O histórico continua local ao navegador.
+
+Testes adicionais: `node --test ddex/catalog.test.mjs`.
