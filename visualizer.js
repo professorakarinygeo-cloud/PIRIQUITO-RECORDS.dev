@@ -9,6 +9,110 @@
   const title = $('releaseTitle'), artist = $('releaseArtist'), cover = $('releaseCover'), audio = $('releaseAudio');
   const color = $('pvColor'), bg = $('pvBackground'), status = $('pvStatus'), exportButton = $('pvExport'), cancel = $('pvCancel'), download = $('pvDownload'), open = $('pvOpen');
   let coverImage = null, bgImage = null, currentCover, currentBackground, coverJob = 0, bgJob = 0, renderJob = null, resultURL = '';
+  const youtubeConnect = $('pvYouTubeConnect');
+  const youtubeUpload = $('pvYouTubeUpload');
+  const youtubeStatus = $('pvYouTubeStatus');
+  const youtubeScope = 'https://www.googleapis.com/auth/youtube.upload';
+  let video = null, youtubeToken = null, connecting = false, uploading = false;
+
+  function updateYouTube() {
+    if (!youtubeConnect || !youtubeUpload) return;
+    youtubeConnect.hidden = !video || !!youtubeToken;
+    youtubeConnect.disabled = connecting || uploading;
+    youtubeUpload.hidden = !video || !youtubeToken;
+    youtubeUpload.disabled = uploading;
+  }
+
+  youtubeConnect?.addEventListener('click', () => {
+    if (!video || connecting || uploading) return;
+    const oauth = window.google?.accounts?.oauth2;
+    if (!oauth) {
+      youtubeStatus.textContent = 'O login do Google ainda não carregou. Tente novamente.';
+      return;
+    }
+    const selectedVideo = video;
+    connecting = true;
+    updateYouTube();
+    youtubeStatus.textContent = 'Aguardando autorização do Google…';
+    function finish(message) {
+      connecting = false;
+      if (video === selectedVideo) youtubeStatus.textContent = message;
+      updateYouTube();
+    }
+    try {
+      oauth.initTokenClient({
+        client_id: '411396444296-fq6al9a8089uldl4ck9tsgg2jj1a9rju.apps.googleusercontent.com',
+        scope: youtubeScope,
+        include_granted_scopes: false,
+        callback(response) {
+          if (video !== selectedVideo) { finish(''); return; }
+          if (!response.access_token || !oauth.hasGrantedAllScopes(response, youtubeScope)) {
+            finish('O Google não concedeu permissão de envio de vídeos.');
+            return;
+          }
+          youtubeToken = {
+            value: response.access_token,
+            expiresAt: Date.now() + Number(response.expires_in) * 1000
+          };
+          finish('Canal autorizado. O visualizer será enviado como vídeo privado.');
+        },
+        error_callback() { finish('A autorização foi interrompida. Toque em Conectar YouTube para tentar novamente.'); }
+      }).requestAccessToken({prompt: 'select_account'});
+    } catch {
+      finish('Não foi possível abrir o login do Google.');
+    }
+  });
+
+  youtubeUpload?.addEventListener('click', async () => {
+    if (!video || !youtubeToken || uploading) return;
+    const selectedVideo = video;
+    const token = youtubeToken;
+    youtubeToken = null;
+    if (!(token.expiresAt > Date.now())) {
+      youtubeStatus.textContent = 'A autorização expirou. Conecte o YouTube novamente.';
+      updateYouTube();
+      return;
+    }
+    uploading = true;
+    updateYouTube();
+    youtubeStatus.textContent = 'Enviando vídeo privado ao YouTube…';
+    try {
+      const boundary = 'visualizer-' + crypto.randomUUID();
+      const metadata = JSON.stringify({
+        snippet: {title: selectedVideo.title, description: 'Visualizer de ' + selectedVideo.artist, categoryId: '10'},
+        status: {privacyStatus: 'private'}
+      });
+      const body = new Blob([
+        '--' + boundary + '\r\nContent-Type: application/json; charset=UTF-8\r\n\r\n' + metadata,
+        '\r\n--' + boundary + '\r\nContent-Type: ' + selectedVideo.blob.type + '\r\n\r\n',
+        selectedVideo.blob,
+        '\r\n--' + boundary + '--\r\n'
+      ]);
+      const response = await fetch('https://www.googleapis.com/upload/youtube/v3/videos?uploadType=multipart&part=snippet,status', {
+        method: 'POST',
+        headers: {Authorization: 'Bearer ' + token.value, 'Content-Type': 'multipart/related; boundary=' + boundary},
+        body
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const reason = result.error?.message;
+        throw Error(reason || 'O YouTube recusou o envio (HTTP ' + response.status + ').');
+      }
+      if (!/^[A-Za-z0-9_-]{11}$/.test(result.id || '')) throw Error('O YouTube não retornou o ID do vídeo. Confira o YouTube Studio antes de reenviar.');
+      const link = document.createElement('a');
+      link.href = 'https://studio.youtube.com/video/' + result.id + '/edit';
+      link.target = '_blank';
+      link.rel = 'noopener noreferrer';
+      link.textContent = 'Abrir no YouTube Studio';
+      youtubeStatus.replaceChildren('Vídeo enviado como privado. ', link);
+    } catch (error) {
+      youtubeStatus.textContent = 'Não foi possível confirmar o envio. Confira o YouTube Studio antes de reenviar. ' + error.message;
+    } finally {
+      uploading = false;
+      updateYouTube();
+    }
+  });
+
   const W = canvas.width, H = canvas.height;
   function imageFromFile(file) {
     return new Promise((resolve, reject) => {
@@ -73,6 +177,10 @@
   function clearResult() {
     if (resultURL) URL.revokeObjectURL(resultURL);
     resultURL = '';
+    video = null;
+    youtubeToken = null;
+    if (youtubeStatus && !uploading) youtubeStatus.textContent = '';
+    updateYouTube();
     download.hidden = true;
     download.removeAttribute('href');
   }
@@ -186,6 +294,8 @@
       const blob = await finished;
       if (job.reason) throw new Error(job.reason);
       if (!blob.size) throw new Error('O vídeo ficou vazio. Tente outro navegador.');
+      video = {blob, title: Array.from(design.artist + ' - ' + design.title).slice(0, 100).join('').replace(/[<>]/g, ''), artist: design.artist};
+      updateYouTube();
       resultURL = URL.createObjectURL(blob);
       download.href = resultURL;
       download.download = (design.artist+' - '+design.title).replace(/[^\p{L}\p{N} ._-]/gu,'_').slice(0,150) + '-visualizer.' + (blob.type.includes('mp4')?'mp4':'webm');
