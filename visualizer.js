@@ -13,30 +13,30 @@
   const youtubeUpload = $('pvYouTubeUpload');
   const youtubeStatus = $('pvYouTubeStatus');
   const youtubeScope = 'https://www.googleapis.com/auth/youtube.upload';
-  let video = null, youtubeToken = null, connecting = false, uploading = false;
+  let video = null, youtubeToken = null, connecting = false, uploading = false, youtubeSession = 0;
 
   function updateYouTube() {
     if (!youtubeConnect || !youtubeUpload) return;
-    youtubeConnect.hidden = !video || !!youtubeToken;
+    youtubeConnect.hidden = !!youtubeToken;
     youtubeConnect.disabled = connecting || uploading;
     youtubeUpload.hidden = !video || !youtubeToken;
     youtubeUpload.disabled = uploading;
   }
 
   youtubeConnect?.addEventListener('click', () => {
-    if (!video || connecting || uploading) return;
+    if (connecting || uploading) return;
     const oauth = window.google?.accounts?.oauth2;
     if (!oauth) {
       youtubeStatus.textContent = 'O login do Google ainda não carregou. Tente novamente.';
       return;
     }
-    const selectedVideo = video;
+    const session = youtubeSession;
     connecting = true;
     updateYouTube();
     youtubeStatus.textContent = 'Aguardando autorização do Google…';
     function finish(message) {
       connecting = false;
-      if (video === selectedVideo) youtubeStatus.textContent = message;
+      if (session === youtubeSession) youtubeStatus.textContent = message;
       updateYouTube();
     }
     try {
@@ -45,7 +45,7 @@
         scope: youtubeScope,
         include_granted_scopes: false,
         callback(response) {
-          if (video !== selectedVideo) { finish(''); return; }
+          if (session !== youtubeSession) { finish(''); return; }
           if (!response.access_token || !oauth.hasGrantedAllScopes(response, youtubeScope)) {
             finish('O Google não concedeu permissão de envio de vídeos.');
             return;
@@ -178,8 +178,6 @@
     if (resultURL) URL.revokeObjectURL(resultURL);
     resultURL = '';
     video = null;
-    youtubeToken = null;
-    if (youtubeStatus && !uploading) youtubeStatus.textContent = '';
     updateYouTube();
     download.hidden = true;
     download.removeAttribute('href');
@@ -224,6 +222,10 @@
     stopJob(renderJob, 'Cancelado'); status.textContent = 'Cancelando…';
   });
   form.addEventListener('reset', () => {
+    youtubeSession++;
+    youtubeToken = null;
+    if (youtubeStatus) youtubeStatus.textContent = '';
+    updateYouTube();
     stopJob(renderJob,'Cancelado');
     setTimeout(() => { clearResult(); color.value = '#16834b'; bg.value = ''; panel.hidden = true; open.setAttribute('aria-expanded','false'); status.textContent = ''; },0);
   });
@@ -311,5 +313,5 @@
       renderJob = null; setBusy(false); preview();
     }
   });
-  window.addEventListener('pagehide', () => { stopJob(renderJob,'Cancelado'); clearResult(); });
+  window.addEventListener('pagehide', () => { youtubeSession++; youtubeToken = null; stopJob(renderJob,'Cancelado'); clearResult(); });
 })();
