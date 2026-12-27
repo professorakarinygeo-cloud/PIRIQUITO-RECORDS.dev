@@ -164,15 +164,23 @@ import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} fro
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
 function displayCatalog(){
+ const previousSelection=selectCatalog.value;
  selectCatalog.replaceChildren(new Option("Selecione um lançamento",""));
  for(const item of catalogState.items){const r=item.data||{};selectCatalog.append(new Option((r.title||"Sem título")+" — "+(r.artist||"Artista não informado")+(item.source==="local"?" (rascunho local)":""),item.id));}
  const requested=new URLSearchParams(location.search).get("release");
- if(requested&&catalogState.items.some(x=>x.id===requested))selectCatalog.value=requested;
+ if(previousSelection&&catalogState.items.some(x=>x.id===previousSelection))selectCatalog.value=previousSelection;
+ else if(requested&&catalogState.items.some(x=>x.id===requested))selectCatalog.value=requested;
  else if(catalogState.items.length>=1)selectCatalog.value=catalogState.items[0].id;
- selectCatalog.disabled=!catalogState.user||catalogState.loading||autoBusy;
+ selectCatalog.disabled=!catalogState.user||!catalogState.items.length||autoBusy;
  autoButton.disabled=!selectCatalog.value||autoBusy;
  by("catalogLogin").hidden=!!catalogState.user;
- autoStatus.textContent=catalogState.loading?"Carregando seus lançamentos…":!catalogState.user?"Entre na mesma conta do painel de artista para consultar seu catálogo.":catalogState.items.length?catalogState.items.length+" lançamento(s) disponível(is). Selecione um e gere o pacote."+(catalogState.cloudError?" O catálogo online não pôde ser consultado; exibindo os dados locais.":""):catalogState.cloudError?"Não foi possível consultar o catálogo online e nenhum lançamento local foi encontrado.":"Nenhum lançamento encontrado nesta conta. Envie ou selecione um lançamento no painel do artista primeiro.";
+ const {user,items,loading,cloudError,localError,authError}=catalogState;
+ if(authError)autoStatus.textContent="Não foi possível confirmar sua sessão. Abra o painel do artista e tente atualizar o catálogo.";
+ else if(!user)autoStatus.textContent="Entre na mesma conta do painel de artista para consultar seu catálogo.";
+ else if(items.length)autoStatus.textContent=items.length+" lançamento(s) disponível(is)."+(loading?" Consultando o restante do catálogo…":cloudError?" O catálogo online está indisponível. Exibindo os lançamentos deste navegador.":localError?" Não foi possível consultar os arquivos deste navegador.":" Selecione um para gerar o pacote.");
+ else if(loading)autoStatus.textContent="Carregando seus lançamentos…";
+ else if(cloudError||localError)autoStatus.textContent="Não foi possível carregar todo o catálogo. Toque em Atualizar catálogo para tentar novamente.";
+ else autoStatus.textContent="Nenhum lançamento encontrado nesta conta.";
 }
 selectCatalog.addEventListener("change",()=>{autoButton.disabled=!selectCatalog.value||autoBusy;});
 async function audioDuration(file){
@@ -225,4 +233,4 @@ async function generateCatalog(){
 }
 autoButton.addEventListener("click",generateCatalog);
 by("catalogRefresh").addEventListener("click",()=>catalogWatch?.refresh());
-import("./catalog-source.js?v=pr-catalog-2").then(source=>{catalogSource=source;catalogWatch=source.watchCatalog(state=>{if(catalogState.user?.uid!==state.user?.uid){activeCertificate=null;by("certPanel").hidden=true;by("validationReport").hidden=true;by("autoPreview").hidden=true;by("autoXML").textContent="";}catalogState=state;displayCatalog();});}).catch(()=>{autoStatus.textContent="Não foi possível conectar ao cadastro de artistas. Tente novamente com internet ou use o modo manual.";});
+import("./catalog-source.js?v=pr-catalog-3").then(source=>{catalogSource=source;catalogWatch=source.watchCatalog(state=>{if(catalogState.user?.uid!==state.user?.uid){activeCertificate=null;by("certPanel").hidden=true;by("validationReport").hidden=true;by("autoPreview").hidden=true;by("autoXML").textContent="";}catalogState=state;displayCatalog();});}).catch(()=>{autoStatus.textContent="Não foi possível conectar ao cadastro de artistas. Tente novamente com internet ou use o modo manual.";});
