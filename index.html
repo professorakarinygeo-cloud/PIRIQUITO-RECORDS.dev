@@ -89,6 +89,35 @@ button.addEventListener('click', async () => {
 <label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
 <small id="releaseAudioHelp">Escolha um MP3 de até 3 MiB para enviar às duas plataformas.</small>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
+<div id="pvSection" style="margin:16px 0">
+<style>
+#pvSection [hidden]{display:none!important}
+#pvOpen{width:100%;background:#e5f5eb;color:#155a36;border:1px solid #a6daba;border-radius:14px}
+#pvEditor{margin-top:12px;padding:14px;border:1px solid #d5e8d9;border-radius:16px;background:#f5fbf6}
+#pvEditor p{margin:8px 0;font-size:13px;color:var(--muted)}
+#pvCanvas{width:100%;height:auto;display:block;border-radius:10px;background:#16834b}
+#pvEditor input[type=color]{padding:4px;height:42px;max-width:100px}
+#pvEditor .pv-controls{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin:12px 0}
+#pvEditor .pv-controls>button,#pvDownload{padding:10px 14px;font-size:13px}
+#pvDownload{background:#16834b;color:#fff}
+#pvStatus{min-height:1.3em;overflow-wrap:anywhere}
+</style>
+<button type="button" class="btn" id="pvOpen" aria-expanded="false" aria-controls="pvEditor">▶ Criar visualizer automaticamente</button>
+<div id="pvEditor" hidden>
+<canvas id="pvCanvas" width="1280" height="720" aria-label="Prévia do visualizer com capa e nomes"></canvas>
+<p>A capa e os nomes do lançamento aparecem automaticamente. Personalize se quiser.</p>
+<label for="pvColor">Cor do fundo</label><input type="color" id="pvColor" value="#16834b">
+<label for="pvBackground">Imagem de fundo (opcional)</label><input type="file" id="pvBackground" accept="image/*">
+<button type="button" class="outline" id="pvResetBackground">Restaurar fundo verde</button>
+<div class="pv-controls">
+<button type="button" class="btn dark" id="pvExport">Criar vídeo em HD</button>
+<button type="button" class="btn" id="pvCancel" hidden>Cancelar</button>
+<a class="btn" id="pvDownload" hidden>Baixar visualizer ↓</a>
+</div>
+<p id="pvStatus" role="status" aria-live="polite"></p>
+<p>Vídeo 16:9, com o áudio selecionado e barras sincronizadas. A criação leva aproximadamente a duração da música e ocorre no seu navegador.</p>
+</div>
+</div>
 <label><input style="width:auto" id="audioComListed" type="checkbox"> Mostrar na busca do Audio.com</label>
 <button id="releaseSubmit" class="btn dark full" type="submit">Enviar ao Audius e Audio.com</button>
 <div class="release-status" id="releaseSuccess" role="status" hidden></div>
@@ -1024,5 +1053,6 @@ plaqueForm.addEventListener('submit', async event => {
 });
 document.querySelectorAll('.links a').forEach(a => a.addEventListener('click', () => document.querySelector('.links').classList.remove('open')));
 </script>
+<script src="./visualizer.js?v=1" defer></script>
 </body>
 </html>
