@@ -1,0 +1,11 @@
+# Preparador de lançamentos (DDEX em desenvolvimento)
+
+Ferramenta estática, sem dependências externas, incorporada ao painel de artistas. Abre em `/ddex/` e prepara um arquivo ZIP local com `metadata.json`, um rascunho XML inspirado no ERN 4.3.1, os arquivos originais e instruções do ambiente de teste. Não armazena mídia no GitHub, não faz upload e não entrega músicas a serviços externos.
+
+**Escopo:** captura de metadados de lançamento e faixas, conferência sintática de ISRC, dígito verificador UPC/EAN, referência a arquivos, declaração de direitos, pacote de teste. O texto do formulário de licenciamento deve refletir esse estágio: implementação em desenvolvimento, não um feed ativo.
+
+**Antes de produção:** confirmar licença DDEX e DPID do remetente, obter requisitos e credenciais do parceiro por canal oficial, definir versão e perfis ERN, implementar validação XSD e regras de perfil, aprimorar créditos e metadados técnicos, verificar direitos e identificadores, configurar transporte autenticado em backend seguro, homologar com o DSP, e implementar processamento de confirmações, retries e log de entrega. Não incluir segredos neste repositório público.
+
+Referências: https://ddex.net/standards-2023/release-delivery/ e https://kb.ddex.net/general-implementation-guidance/licensing-the-standards/.
+
+Teste das funções puras: `node --test ddex/core.test.mjs` a partir da raiz.

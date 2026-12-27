@@ -93,6 +93,20 @@ button.addEventListener('click', async () => {
 <button id="releaseSubmit" class="btn dark full" type="submit">Enviar ao Audius e Audio.com</button>
 <div class="release-status" id="releaseSuccess" role="status" hidden></div>
 </form>
+<details id="ddexPreparation" style="margin:18px 0">
+<summary><strong>Preparar lançamento DDEX (teste)</strong></summary>
+<p>Gere um pacote de desenvolvimento com metadados, áudio, capa e XML de rascunho. Não é distribuição ativa para Spotify: o envio depende da aprovação e homologação do parceiro.</p>
+<a id="openDDEX" class="outline full" href="./ddex/">Abrir preparador DDEX →</a>
+<script>
+document.getElementById('openDDEX').addEventListener('click',()=>{
+  try {
+    const mapping={title:'releaseTitle',artist:'releaseArtist',genre:'releaseGenre',date:'releaseDate',type:'releaseType',isrc:'releaseIsrcCheck'};
+    const values=Object.fromEntries(Object.entries(mapping).map(([key,id])=>[key,document.getElementById(id)?.value||'']));
+    sessionStorage.setItem('pr-ddex-prefill',JSON.stringify(values));
+  } catch {}
+});
+</script>
+</details>
 <details id="openMusicPlatforms" style="margin:18px 0">
 <summary><strong>Outras plataformas musicais de código aberto</strong></summary>
 <p>Estas plataformas são independentes. As novas opções ainda não recebem envios automáticos da Piriquito Records; use os links oficiais para publicar diretamente com sua conta e autorização. Não anunciamos integração ativa antes de confirmá-la.</p>
