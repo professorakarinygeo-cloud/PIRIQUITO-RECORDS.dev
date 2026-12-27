@@ -160,7 +160,7 @@ addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc
 
 
 /* Automatic catalog mode: signed-in user's existing release records and locally saved originals. */
-import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs";
+import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-2";
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
 function displayCatalog(){
@@ -225,4 +225,4 @@ async function generateCatalog(){
 }
 autoButton.addEventListener("click",generateCatalog);
 by("catalogRefresh").addEventListener("click",()=>catalogWatch?.refresh());
-import("./catalog-source.js").then(source=>{catalogSource=source;catalogWatch=source.watchCatalog(state=>{if(catalogState.user?.uid!==state.user?.uid){activeCertificate=null;by("certPanel").hidden=true;by("validationReport").hidden=true;by("autoPreview").hidden=true;by("autoXML").textContent="";}catalogState=state;displayCatalog();});}).catch(()=>{autoStatus.textContent="Não foi possível conectar ao cadastro de artistas. Tente novamente com internet ou use o modo manual.";});
+import("./catalog-source.js?v=pr-catalog-2").then(source=>{catalogSource=source;catalogWatch=source.watchCatalog(state=>{if(catalogState.user?.uid!==state.user?.uid){activeCertificate=null;by("certPanel").hidden=true;by("validationReport").hidden=true;by("autoPreview").hidden=true;by("autoXML").textContent="";}catalogState=state;displayCatalog();});}).catch(()=>{autoStatus.textContent="Não foi possível conectar ao cadastro de artistas. Tente novamente com internet ou use o modo manual.";});

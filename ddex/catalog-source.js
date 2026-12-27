@@ -1,8 +1,8 @@
 import {initializeApp} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-app.js";
 import {getAuth,onAuthStateChanged} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-auth.js";
 import {getFirestore,collection,query,where,getDocs} from "https://www.gstatic.com/firebasejs/13.5.1/firebase-firestore.js";
-import {listLocalReleases} from "./vault.mjs";
-import {mergeCatalog} from "./catalog-core.mjs";
+import {listLocalReleases} from "./vault.mjs?v=pr-catalog-2";
+import {mergeCatalog} from "./catalog-core.mjs?v=pr-catalog-2";
 const app=initializeApp({
   apiKey: "AIzaSyCwHx0K_0bFYVtZswH_5PUoAfya4724Lmg",
   authDomain: "piriquito-records-9de28.firebaseapp.com",
