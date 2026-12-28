@@ -1,4 +1,5 @@
 import {escapeXml,normalizeISRC,validISRC,validBarcode,parseTerritories,normalizeDpid,validDpid,testRecipientXml} from "./core.mjs?v=ern43-validation";
+export const YOUTUBE_RECIPIENT = Object.freeze({name:"YouTube", dpid:"PADPIDA2013020802I"});
 function safeDate(v){if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v))return v.slice(0,10);return "";}
 function text(v){return typeof v==="string"?v.trim():"";}
 function first(...v){return v.map(text).find(Boolean)||"";}
@@ -12,33 +13,36 @@ export function mergeCatalog(cloud,local){
 }
 export function normalizeCatalogRelease(item,tags={},platform={},assets={},id,created){
  const r=item.data||{},provided=Array.isArray(r.tracks)&&r.tracks.length?r.tracks:[r];
- const m={id,created,sender:"PIRIQUITO RECORDS INOVA SIMPLES (I.S.)",senderDpid:"PA-DPIDA-2026082305-2",recipient:"Spotify",recipientDpid:text(r.recipientDpid),title:first(r.title),artist:first(r.artist),type:first(r.type),genre:first(r.genre,platform.genre,tags.genre),date:safeDate(r.releaseDate||r.date||platform.release_date),label:first(r.label),upc:goodBarcode(first(r.upc,r.ean,r.barcode,tags.upc)),pline:first(r.pline,r.pLine),cline:first(r.cline,r.cLine),year:Number(r.year)||null,territories:[],authorizationDeclared:r.authorizationDeclared===true,testOnly:true,sourceReleaseId:item.id,source:item.source,cover:assets.cover||null,coverPath:assets.cover?.path||"",tracks:[]};
+ const m={id,created,sender:"PIRIQUITO RECORDS INOVA SIMPLES (I.S.)",senderDpid:"PA-DPIDA-2026082305-2",recipient:YOUTUBE_RECIPIENT.name,recipientDpid:YOUTUBE_RECIPIENT.dpid,title:first(r.title),artist:first(r.artist),type:first(r.type),genre:first(r.genre,platform.genre,tags.genre),date:safeDate(r.releaseDate||r.date||platform.release_date),label:first(r.label,r.recordLabel),upc:[r.upc,r.ean,r.barcode,tags.upc].map(goodBarcode).find(Boolean)||"",pline:first(r.pline,r.pLine,r.phonogramCopyrightOwner),cline:first(r.cline,r.cLine,r.releaseCopyrightOwner),year:Number(r.rightsYear||r.year)||null,territories:[],authorizationDeclared:r.authorizationDeclared===true,testOnly:true,sourceReleaseId:item.id,source:item.source,cover:assets.cover||null,coverPath:assets.cover?.path||"",tracks:[]};
  try{if(Array.isArray(r.territories))m.territories=parseTerritories(r.territories.join(","));else if(text(r.territories||r.territory))m.territories=parseTerritories(r.territories||r.territory);}catch{}
- m.tracks=provided.map((t,i)=>{const only=i===0&&provided.length===1,tag=only?tags:{},f=only?assets.audio:null,p=only?platform:{};const n=Number(t.seconds||t.duration||p.duration||assets.duration);return {title:first(t.title,m.title),artist:first(t.artist,m.artist),composer:first(t.composer,tag.composer),isrc:goodCode(first(t.isrc,tag.isrc)),seconds:Number.isFinite(n)&&n>0?n:null,explicit:typeof t.explicit==="boolean"?t.explicit:null,path:f?.path||"",sourceName:f?.name||"",bytes:f?.bytes||0};});
+ m.tracks=provided.map((t,i)=>{const only=i===0&&provided.length===1,tag=only?tags:{},f=only?assets.audio:null,p=only?platform:{};const n=Number(t.seconds||t.duration||p.duration||assets.duration);return {title:first(t.title,m.title),artist:first(t.artist,m.artist),composer:first(t.composer,tag.composer),isrc:[t.isrc,tag.isrc].map(goodCode).find(Boolean)||"",seconds:Number.isFinite(n)&&n>0?n:null,explicit:typeof t.explicit==="boolean"?t.explicit:typeof t.isExplicit==="boolean"?t.isExplicit:null,path:f?.path||"",sourceName:f?.name||"",bytes:f?.bytes||0};});
  return m;
 }
 export function catalogReport(m,extra=[]){
  const a=[{level:"OK",message:"XML de rascunho gerado e sintaticamente conferido."},...extra];
  const issue=(condition,message)=>{if(condition)a.push({level:"Erro",message});};
+ const pending=(condition,message)=>{if(condition)a.push({level:"Pendente",message});};
+ const youtube=m.recipientDpid===YOUTUBE_RECIPIENT.dpid;
+ if(youtube)a.push({level:"OK",message:"Destinatário YouTube configurado para Art Tracks."});
  issue(!m.title||!m.artist,"Título ou artista não informado no cadastro.");
  issue(!m.type||!m.genre||!m.date,"Tipo, gênero ou data não informado.");
- issue(!m.upc,"UPC/EAN ausente ou inválido no registro: nenhum código foi inventado.");
- issue(!m.label,"Selo/gravadora não informado.");
- issue(!m.pline||!m.cline||!m.year,"Titulares e ano dos direitos não informados.");
- issue(!m.territories.length||!m.authorizationDeclared,"Direitos e territórios não confirmados neste registro.");
+ pending(!m.upc,"Informe o UPC/EAN oficial para entrega. O XML de teste usa um identificador interno.");
+ pending(!m.label,"Confirme o selo antes da entrega. Piriquito Records é o selo padrão do rascunho de teste.");
+ pending(!m.pline||!m.cline||!m.year,"Confirme os titulares e o ano dos direitos antes da entrega.");
+ pending(!m.territories.length||!m.authorizationDeclared,"Confirme a autorização e os territórios antes da entrega.");
  issue(!validDpid(m.recipientDpid),"DPID oficial do destinatário ausente ou inválido. O XML usa um destinatário fictício de teste.");
  issue(!m.cover,"Capa original ou cópia autorizada indisponível.");
- if(m.cover){if(m.cover.width!==m.cover.height)issue(true,"Capa não quadrada.");if(m.cover.width<3000||m.cover.height<3000)a.push({level:"Aviso",message:"Capa inferior a 3000 × 3000; confirme os requisitos."});if(m.cover.source==="Audius")a.push({level:"Aviso",message:"Capa reaproveitada da publicação Audius (cópia disponibilizada pela plataforma, não necessariamente o original)."});}
+ if(m.cover){if(m.cover.width!==m.cover.height)issue(true,"Capa não quadrada.");if(youtube)issue(m.cover.width>4098||m.cover.height>4098,"A capa excede o máximo de 4098 × 4098 do YouTube.");const minimum=youtube?1400:3000;if(m.cover.width<minimum||m.cover.height<minimum)a.push({level:"Aviso",message:"Capa abaixo de "+minimum+" × "+minimum+" pixels."});if(m.cover.source==="Audius")a.push({level:"Aviso",message:"Capa reaproveitada da publicação Audius (cópia disponibilizada pela plataforma, não necessariamente o original)."});}
  const seen=new Set();
- m.tracks.forEach((t,i)=>{const p="Faixa "+(i+1)+": ";issue(!t.isrc,p+"ISRC ausente ou inválido no registro/arquivo.");if(t.isrc){issue(seen.has(t.isrc),p+"ISRC duplicado.");seen.add(t.isrc);}issue(!t.composer,p+"compositor não registrado.");issue(!t.seconds,p+"duração não identificada.");issue(t.explicit===null,p+"classificação de conteúdo não registrada.");issue(!t.path,p+"arquivo original indisponível neste dispositivo.");if(/\.mp3$/i.test(t.path))a.push({level:"Aviso",message:p+"MP3: confirme formato exigido pelo parceiro."});});
+ m.tracks.forEach((t,i)=>{const p="Faixa "+(i+1)+": ";pending(!t.isrc,p+"Informe o ISRC oficial para entrega. O XML de teste usa um identificador interno.");if(t.isrc){issue(seen.has(t.isrc),p+"ISRC duplicado.");seen.add(t.isrc);}pending(!t.composer,p+"Confirme o compositor antes da entrega.");issue(!t.seconds,p+"duração não identificada.");pending(t.explicit===null,p+"Confirme a classificação de conteúdo. O XML usa Unknown.");issue(!t.path,p+"arquivo original indisponível neste dispositivo.");if(/\.mp3$/i.test(t.path))a.push({level:"Aviso",message:p+(youtube?"YouTube aceita MP3 de 320 kbps. A taxa deste arquivo não foi verificada.":"MP3: confirme o formato exigido pelo parceiro.")});});
  issue(m.type!=="Single"&&m.tracks.length<2,"O cadastro anterior contém somente uma faixa; o EP/álbum não está completo.");
- a.push({level:"Pendente",message:"XML de teste incompleto ou não validado por XSD; licença, credenciais, homologação e aprovação do destinatário ainda não confirmadas."});
+ a.push({level:"Pendente",message:"Confirme as permissões e a homologação com o destinatário antes de entregar o pacote."});
  return a;
 }
 export function buildCatalogDraft(m){
  const x=escapeXml,e=(k,v)=>v===null||v===undefined||v===""?"":"<"+k+">"+x(v)+"</"+k+">";
  const title=v=>e("DisplayTitleText",v)+(v?"<DisplayTitle>"+e("TitleText",v)+"</DisplayTitle>":"");
- const label=m.label||"Selo não informado (teste)";
+ const label=m.label||"Piriquito Records";
  const parties=[...new Set([m.artist,label,...m.tracks.flatMap(t=>[t.artist,t.composer])].filter(Boolean))];
  const ref=v=>"P"+(parties.indexOf(v)+1);
  const artist=v=>v?e("DisplayArtistName",v)+`<DisplayArtist SequenceNumber="1">${e("ArtistPartyReference",ref(v))}<DisplayArtistRole>MainArtist</DisplayArtistRole></DisplayArtist>`:"";
