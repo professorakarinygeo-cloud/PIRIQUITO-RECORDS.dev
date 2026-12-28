@@ -1,6 +1,47 @@
 rules_version = '2';
 service cloud.firestore {
   match /databases/{database}/documents {
+    // Careers: activation and administrator membership may only be written via the Firebase console/Admin SDK.
+    function careersAdmin() {
+      return request.auth != null && request.auth.token.email_verified == true
+        && exists(/databases/$(database)/documents/careersAdmins/$(request.auth.uid))
+        && get(/databases/$(database)/documents/careersAdmins/$(request.auth.uid)).data.active == true;
+    }
+    function careersEnabled() {
+      return exists(/databases/$(database)/documents/careersConfig/public)
+        && get(/databases/$(database)/documents/careersConfig/public).data.applicationsEnabled == true;
+    }
+    match /careersConfig/public {
+      allow get: if true;
+      allow list, write: if false;
+    }
+    match /careersAdmins/{uid} {
+      allow get: if request.auth != null && request.auth.uid == uid;
+      allow list, write: if false;
+    }
+    match /careersApplications/{uid} {
+      allow create: if careersEnabled() && request.auth != null
+        && request.auth.uid == uid && request.auth.token.email_verified == true
+        && request.resource.data.keys().hasAll(['uid','email','name','role','experience','consent','status','createdAt'])
+        && request.resource.data.keys().hasOnly(['uid','email','name','role','experience','consent','status','createdAt'])
+        && request.resource.data.uid == uid
+        && request.resource.data.email == request.auth.token.email
+        && request.resource.data.email is string && request.resource.data.email.size() <= 254
+        && request.resource.data.name is string && request.resource.data.name.size() > 0 && request.resource.data.name.size() <= 100
+        && request.resource.data.role in ['distribution','support','design','dev','marketing','rights','qa','awards','analytics','talent']
+        && request.resource.data.experience is string && request.resource.data.experience.size() > 0 && request.resource.data.experience.size() <= 1500
+        && request.resource.data.consent == true
+        && request.resource.data.status == 'pending'
+        && request.resource.data.createdAt == request.time;
+      allow get: if (request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true) || careersAdmin();
+      allow list: if careersAdmin();
+      allow update: if careersAdmin()
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status','updatedAt'])
+        && request.resource.data.status in ['pending','shortlisted','declined']
+        && request.resource.data.updatedAt == request.time;
+      allow delete: if (request.auth != null && request.auth.uid == uid && request.auth.token.email_verified == true) || careersAdmin();
+    }
+
     match /artists/{uid} {
       allow create: if request.auth != null
         && request.auth.uid == uid
