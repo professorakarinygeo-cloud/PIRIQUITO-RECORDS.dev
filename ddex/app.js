@@ -46,7 +46,10 @@ async function coverSize(file){
 }
 async function readPackage(){
  if(!form.reportValidity())throw Error("Confira os campos obrigatórios.");
- const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:get("recipient"),recipientDpid:validDpid(get("recipientDpid"))?normalizeDpid(get("recipientDpid")):"",title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:newCertificateId(),testOnly:true,authorizationDeclared:true};
+ const selectedRecipient=get("recipient");
+ const inputDpid=get("recipientDpid");
+ const candidateDpid=selectedRecipient===YOUTUBE_RECIPIENT.name?inputDpid||YOUTUBE_RECIPIENT.dpid:inputDpid===YOUTUBE_RECIPIENT.dpid?"":inputDpid;
+ const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:selectedRecipient,recipientDpid:validDpid(candidateDpid)?normalizeDpid(candidateDpid):"",title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:newCertificateId(),testOnly:true,authorizationDeclared:true};
  if(["sender","title","artist","label","genre","pline","cline","recipient"].some(k=>!meta[k]))throw Error("Preencha todos os campos de texto.");
  if(!validBarcode(meta.upc))throw Error("UPC/EAN inválido: confira o número e o dígito verificador.");
  const art=selectedFile(by("cover"),["jpg","jpeg","png"],"uma capa JPG ou PNG");meta.coverPath="resources/cover."+art.ext;
@@ -160,7 +163,7 @@ addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc
 
 
 /* Automatic catalog mode: signed-in user's existing release records and locally saved originals. */
-import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-4";
+import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags,YOUTUBE_RECIPIENT} from "./catalog-core.mjs?v=youtube-art-tracks";
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
 function displayCatalog(){
@@ -215,7 +218,10 @@ async function generateCatalog(){
  try{
   const {files,assets,tags,platform,extra}=await autoAssets(item);
   if(catalogSource.currentUid()!==uid)throw Error("A conta mudou. Entre novamente.");
-  const m=normalizeCatalogRelease(item,tags,platform,assets,newCertificateId(),new Date().toISOString());m.recipient=get('recipient')||'Spotify';m.recipientDpid=get('recipientDpid')||m.recipientDpid;
+  const m=normalizeCatalogRelease(item,tags,platform,assets,newCertificateId(),new Date().toISOString());const recipient=get("recipient");
+  const recipientDpid=get("recipientDpid");
+  if(recipient&&recipient!==YOUTUBE_RECIPIENT.name){m.recipient=recipient;m.recipientDpid=recipientDpid===YOUTUBE_RECIPIENT.dpid?"":recipientDpid;}
+  else if(recipientDpid)m.recipientDpid=recipientDpid;
   const xml=buildCatalogDraft(m);if(new DOMParser().parseFromString(xml,"application/xml").querySelector("parsererror"))throw Error("XML inválido sintaticamente.");
   const results=catalogReport(m,extra);
   const record={id:m.id,createdAt:m.created,title:m.title,artist:m.artist,releaseType:m.type,releaseDate:m.date,isrc:m.tracks.map(t=>t.isrc).filter(Boolean).join(", "),upc:m.upc,xml,hash:await sha256(xml),results};
@@ -226,7 +232,7 @@ async function generateCatalog(){
   for(const f of files)payload.push({name:f.name,data:new Uint8Array(await f.file.arrayBuffer())});
   if(catalogSource.currentUid()!==uid)throw Error("A conta mudou. Entre novamente.");
   saveFile(new Blob(zipParts(payload),{type:"application/zip"}),"application/zip",record.id+".zip");
-  autoStatus.textContent="ZIP e certificado PR gerados. "+results.filter(x=>x.level==="Erro").length+" pendência(s) impeditiva(s) estão no relatório. Nenhuma entrega realizada."+archiveWarning;
+  autoStatus.textContent="ZIP e certificado PR gerados. "+results.filter(x=>x.level==="Erro"||x.level==="Pendente").length+" pendência(s) estão no relatório. Nenhuma entrega realizada."+archiveWarning;
   by("certPanel").scrollIntoView({behavior:"smooth",block:"start"});
  }catch(error){autoStatus.textContent=error?.message||"Falha ao preparar o lançamento.";showReport([{level:"Erro",message:autoStatus.textContent}]);}
  finally{autoBusy=false;autoButton.disabled=!selectCatalog.value||!catalogState.user;selectCatalog.disabled=!catalogState.user;by("download").disabled=false;by("preview").disabled=false;by("certFind").disabled=false;by("catalogRefresh").disabled=false;}
