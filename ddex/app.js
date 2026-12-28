@@ -1,4 +1,4 @@
-import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts} from "./core.mjs?v=ern43-schema";
+import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts, normalizeDpid, validDpid} from "./core.mjs?v=ern43-validation";
 import {newCertificateId,sha256,certificatePdf,reportForPackage,storeCertificate,findCertificate} from "./certificates.mjs";
 const by=id=>document.getElementById(id), get=id=>by(id).value.trim(), tracks=by("tracks"), form=by("packageForm"), status=by("status");
 const MAX_BYTES=250*1024*1024;
@@ -46,7 +46,7 @@ async function coverSize(file){
 }
 async function readPackage(){
  if(!form.reportValidity())throw Error("Confira os campos obrigatórios.");
- const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:get("recipient"),recipientDpid:get("recipientDpid"),title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:newCertificateId(),testOnly:true,authorizationDeclared:true};
+ const meta={sender:get("sender"),senderDpid:get("senderDpid"),recipient:get("recipient"),recipientDpid:validDpid(get("recipientDpid"))?normalizeDpid(get("recipientDpid")):"",title:get("title"),artist:get("artist"),label:get("label"),type:get("type"),genre:get("genre"),date:get("date"),upc:get("upc"),territories:parseTerritories(get("territory")),year:Number(get("year")),pline:get("pline"),cline:get("cline"),created:new Date().toISOString(),id:newCertificateId(),testOnly:true,authorizationDeclared:true};
  if(["sender","title","artist","label","genre","pline","cline","recipient"].some(k=>!meta[k]))throw Error("Preencha todos os campos de texto.");
  if(!validBarcode(meta.upc))throw Error("UPC/EAN inválido: confira o número e o dígito verificador.");
  const art=selectedFile(by("cover"),["jpg","jpeg","png"],"uma capa JPG ou PNG");meta.coverPath="resources/cover."+art.ext;
@@ -160,7 +160,7 @@ addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc
 
 
 /* Automatic catalog mode: signed-in user's existing release records and locally saved originals. */
-import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-3";
+import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-4";
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
 function displayCatalog(){
