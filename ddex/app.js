@@ -166,6 +166,79 @@ addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc
 import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags,YOUTUBE_RECIPIENT} from "./catalog-core.mjs?v=youtube-art-tracks";
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
+const catalogMetadataForm=by("catalogMetadataForm"),catalogTrackMetadata=by("catalogTrackMetadata");
+const catalogMetadataFields={
+ upc:"catalogUpc",label:"catalogLabel",pline:"catalogPline",cline:"catalogCline",year:"catalogYear",territories:"catalogTerritories"
+};
+let catalogEditorKey="";
+let trackMetadataInputs=[];
+catalogMetadataForm.addEventListener("submit",event=>event.preventDefault());
+
+function displayCatalogMetadata(){
+ const item=catalogState.items.find(entry=>entry.id===selectCatalog.value);
+ const key=item&&catalogState.user?"ddex-metadata:"+JSON.stringify([catalogState.user.uid,item.id]):"";
+ by("catalogMetadata").hidden=!key;
+ if(key===catalogEditorKey)return;
+ catalogEditorKey=key;
+ trackMetadataInputs=[];
+ catalogTrackMetadata.replaceChildren();
+ if(!key)return;
+ const base=normalizeCatalogRelease(item);
+ let saved={};
+ try{saved=JSON.parse(localStorage.getItem(key))||{};}catch{}
+ for(const [field,id] of Object.entries(catalogMetadataFields)){
+  const value=field==="territories"?base.territories.join(", "):base[field];
+  by(id).value=saved[field]??value??"";
+ }
+ by("catalogRights").checked=saved.authorizationDeclared??base.authorizationDeclared;
+ for(const [index,track] of base.tracks.entries()){
+  const group=document.createElement("fieldset");
+  const legend=document.createElement("legend");
+  legend.textContent="Faixa "+(index+1)+(track.title?" · "+track.title:"");
+  group.append(legend);
+  const inputs={};
+  for(const [field,labelText] of [["isrc","ISRC atribuído"],["composer","Compositor"],["explicit","Classificação de conteúdo"]]){
+   const id="catalogTrack-"+index+"-"+field;
+   const label=document.createElement("label");
+   label.htmlFor=id;
+   label.textContent=labelText;
+   const input=document.createElement(field==="explicit"?"select":"input");
+   input.id=id;
+   if(field==="explicit")input.append(new Option("Não informada",""),new Option("Sem conteúdo explícito","false"),new Option("Conteúdo explícito","true"));
+   input.value=saved.tracks?.[index]?.[field]??track[field]??"";
+   inputs[field]=input;
+   group.append(label,input);
+  }
+  trackMetadataInputs.push(inputs);
+  catalogTrackMetadata.append(group);
+ }
+}
+
+function applyCatalogMetadata(meta){
+ const edits=Object.fromEntries(Object.entries(catalogMetadataFields).map(([field,id])=>[field,by(id).value.trim()]));
+ for(const field of ["label","pline","cline"])if(edits[field])meta[field]=edits[field];
+ if(edits.upc){
+  if(!validBarcode(edits.upc))throw Error("Confira o UPC/EAN e seu dígito verificador.");
+  meta.upc=edits.upc;
+ }
+ if(edits.year)meta.year=Number(edits.year);
+ if(edits.territories)meta.territories=parseTerritories(edits.territories);
+ meta.authorizationDeclared=by("catalogRights").checked;
+ edits.authorizationDeclared=meta.authorizationDeclared;
+ edits.tracks=trackMetadataInputs.map((inputs,index)=>{
+  const values=Object.fromEntries(Object.entries(inputs).map(([field,input])=>[field,input.value.trim()]));
+  const track=meta.tracks[index];
+  if(values.isrc){
+   if(!validISRC(values.isrc))throw Error("Confira o ISRC da faixa "+(index+1)+".");
+   track.isrc=normalizeISRC(values.isrc);
+  }
+  if(values.composer)track.composer=values.composer;
+  if(values.explicit)track.explicit=values.explicit==="true";
+  return values;
+ });
+ try{localStorage.setItem(catalogEditorKey,JSON.stringify(edits));}catch{}
+}
+
 function displayCatalog(){
  const previousSelection=selectCatalog.value;
  selectCatalog.replaceChildren(new Option("Selecione um lançamento",""));
@@ -176,6 +249,7 @@ function displayCatalog(){
  else if(catalogState.items.length>=1)selectCatalog.value=catalogState.items[0].id;
  selectCatalog.disabled=!catalogState.user||!catalogState.items.length||autoBusy;
  autoButton.disabled=!selectCatalog.value||autoBusy;
+ displayCatalogMetadata();
  by("catalogLogin").hidden=!!catalogState.user;
  const {user,items,loading,cloudError,localError,authError}=catalogState;
  if(authError)autoStatus.textContent="Não foi possível confirmar sua sessão. Abra o painel do artista e tente atualizar o catálogo.";
@@ -185,7 +259,7 @@ function displayCatalog(){
  else if(cloudError||localError)autoStatus.textContent="Não foi possível carregar todo o catálogo. Toque em Atualizar catálogo para tentar novamente.";
  else autoStatus.textContent="Nenhum lançamento encontrado nesta conta.";
 }
-selectCatalog.addEventListener("change",()=>{autoButton.disabled=!selectCatalog.value||autoBusy;});
+selectCatalog.addEventListener("change",()=>{displayCatalogMetadata();autoButton.disabled=!selectCatalog.value||autoBusy;});
 async function audioDuration(file){
  const url=URL.createObjectURL(file),player=document.createElement("audio");player.preload="metadata";
  try{return await new Promise(resolve=>{let done=false;const end=v=>{if(done)return;done=true;clearTimeout(timer);resolve(v);};const timer=setTimeout(()=>end(null),5000);player.onloadedmetadata=()=>end(Number.isFinite(player.duration)?player.duration:null);player.onerror=()=>end(null);player.src=url;});}finally{player.removeAttribute("src");player.load();URL.revokeObjectURL(url);}
@@ -212,6 +286,7 @@ async function autoAssets(item){
 }
 async function generateCatalog(){
  if(autoBusy||!catalogSource||!catalogState.user)return;
+ if(!catalogMetadataForm.reportValidity())return;
  const uid=catalogState.user.uid,item=catalogState.items.find(x=>x.id===selectCatalog.value);if(!item)return;
  autoBusy=true;autoButton.disabled=true;selectCatalog.disabled=true;by("download").disabled=true;by("preview").disabled=true;by("certFind").disabled=true;by("catalogRefresh").disabled=true;by("certPanel").hidden=true;by("validationReport").hidden=true;activeCertificate=null;by("autoXML").textContent="";by("autoPreview").hidden=true;
  autoStatus.textContent="Reaproveitando os dados e arquivos disponíveis…";
@@ -222,6 +297,7 @@ async function generateCatalog(){
   const recipientDpid=get("recipientDpid");
   if(recipient&&recipient!==YOUTUBE_RECIPIENT.name){m.recipient=recipient;m.recipientDpid=recipientDpid===YOUTUBE_RECIPIENT.dpid?"":recipientDpid;}
   else if(recipientDpid)m.recipientDpid=recipientDpid;
+  applyCatalogMetadata(m);
   const xml=buildCatalogDraft(m);if(new DOMParser().parseFromString(xml,"application/xml").querySelector("parsererror"))throw Error("XML inválido sintaticamente.");
   const results=catalogReport(m,extra);
   const record={id:m.id,createdAt:m.created,title:m.title,artist:m.artist,releaseType:m.type,releaseDate:m.date,isrc:m.tracks.map(t=>t.isrc).filter(Boolean).join(", "),upc:m.upc,xml,hash:await sha256(xml),results};
