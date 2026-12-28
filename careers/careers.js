@@ -18,7 +18,20 @@ let enabled=false, user=null, admin=false, version=0, rows=[];
 const message=(text)=>{$("feedback").textContent=text;};
 const show=(id,visible)=>{$(id).hidden=!visible;};
 const ref=uid=>doc(db,"careersApplications",uid);
-const safeError=e=>e?.code==="permission-denied"?"Acesso indisponível. Verifique a configuração ou sua autorização.":e?.code==="auth/email-already-in-use"?"Este e-mail já tem uma conta. Entre com sua senha.":e?.code==="auth/invalid-credential"?"E-mail ou senha inválidos.":"Não foi possível concluir. Tente novamente.";
+const errorMessages={
+  "permission-denied":"Acesso indisponível. Verifique a configuração ou sua autorização.",
+  "auth/email-already-in-use":"Este e-mail já tem uma conta. Entre com sua senha.",
+  "auth/invalid-credential":"E-mail ou senha inválidos.",
+  "auth/too-many-requests":"Muitas tentativas. Aguarde antes de solicitar outro e-mail.",
+  "auth/quota-exceeded":"O limite de envio de e-mails foi atingido. Tente mais tarde.",
+  "auth/network-request-failed":"Falha de conexão. Confira sua internet e tente novamente.",
+  "auth/operation-not-allowed":"Este método de autenticação não está habilitado.",
+  "auth/unauthorized-domain":"O domínio não está autorizado na configuração do Firebase.",
+  "auth/invalid-continue-uri":"O endereço de retorno da verificação é inválido.",
+  "auth/unauthorized-continue-uri":"O endereço de retorno da verificação não está autorizado.",
+  "auth/user-token-expired":"Sua sessão expirou. Saia e entre novamente."
+};
+const safeError=e=>{const code=typeof e?.code==="string"&&/^(auth\/|firestore\/)?[a-z][a-z-]{2,79}$/.test(e.code)?e.code:"";return (Object.hasOwn(errorMessages,code)?errorMessages[code]:"Não foi possível concluir. Tente novamente.")+(code?" ("+code+")":"");};
 function node(tag,text){const el=document.createElement(tag);if(text!==undefined)el.textContent=text;return el;}
 function action(text,run){const b=node("button",text);b.className="secondary";b.type="button";b.addEventListener("click",async()=>{b.disabled=true;try{await run();}catch(e){message(safeError(e));}finally{b.disabled=false;}});return b;}
 async function availability(){
@@ -73,7 +86,7 @@ $("authForm").addEventListener("submit",async e=>{e.preventDefault();try{message
 $("register").addEventListener("click",async()=>{if(!enabled||!$("authForm").reportValidity())return;try{const result=await createUserWithEmailAndPassword(auth,$("email").value.trim(),$("password").value);await sendEmailVerification(result.user);$("authForm").reset();message("Verifique o e-mail enviado para ativar sua conta.");}catch(e){message(safeError(e));}});
 $("reset").addEventListener("click",async()=>{if(!$("email").reportValidity())return;try{await sendPasswordResetEmail(auth,$("email").value.trim());message("Se a conta existir, você receberá instruções.");}catch(e){message(safeError(e));}});
 $("logout").addEventListener("click",async()=>{await signOut(auth);message("");});
-$("verify").addEventListener("click",async()=>{try{if(user)await sendEmailVerification(user);message("Verificação enviada.");}catch(e){message(safeError(e));}});
+$("verify").addEventListener("click",async()=>{const button=$("verify");if(!user||button.disabled)return;button.disabled=true;message("Enviando verificação...");try{await sendEmailVerification(user);message("Verificação enviada. Confira a caixa de entrada e o spam.");}catch(e){message(safeError(e));}finally{button.disabled=false;}});
 $("refresh").addEventListener("click",async()=>{try{if(!user)return;await reload(user);await getIdToken(user,true);message(user.emailVerified?"E-mail verificado.":"Verificação ainda pendente.");await refreshSession(user);}catch(e){message(safeError(e));}});
 $("applicationForm").addEventListener("submit",async e=>{
   e.preventDefault();if(!user?.emailVerified||!enabled)return;
