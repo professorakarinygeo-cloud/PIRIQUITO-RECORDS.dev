@@ -64,6 +64,10 @@ input.addEventListener('input', () => { status.textContent = ''; });
 button.addEventListener('click', async () => {
   const original = input.value;
   const code = original.trim().replaceAll('-', '').toUpperCase();
+  if (code.startsWith('XXTST')) {
+    status.textContent = 'Este código é apenas para testes.';
+    return;
+  }
   if (!/^[A-Z]{2}[A-Z0-9]{3}[0-9]{7}$/.test(code)) {
     status.textContent = 'Formato inválido. Confira o código e tente novamente.';
     return;
@@ -88,6 +92,9 @@ button.addEventListener('click', async () => {
 <div class="form-row"><div><label>Data de lançamento</label><input id="releaseDate" type="date" required></div><div><label>Tipo</label><select id="releaseType"><option>Single</option><option>EP</option><option>Álbum</option></select></div></div>
 <label for="releaseAudio">Arquivo de áudio</label><input id="releaseAudio" type="file" required aria-describedby="releaseAudioHelp">
 <small id="releaseAudioHelp">Escolha um MP3 de até 3 MiB.</small>
+<button id="releaseTestIsrcButton" type="button" class="btn dark full" aria-describedby="releaseTestIsrcHelp">Gerar ISRC de teste</button>
+<small id="releaseTestIsrcHelp">Código fictício para testar o painel. O mesmo arquivo gera o mesmo código.</small>
+<output id="releaseTestIsrc" aria-live="polite"></output>
 <label>Capa do lançamento</label><input id="releaseCover" type="file" accept="image/*" required>
 <div id="pvSection" style="margin:16px 0">
 <style>
@@ -488,6 +495,43 @@ form.addEventListener('submit', async event => {
 
 const releaseAudioInput = document.querySelector('#releaseAudio');
 const localReleaseIds = new WeakMap();
+const testIsrcButton = document.querySelector('#releaseTestIsrcButton');
+const testIsrcOutput = document.querySelector('#releaseTestIsrc');
+let testIsrcSelection = null;
+
+async function testIsrcForAudio(audio) {
+  const digest = await crypto.subtle.digest('SHA-256', await audio.arrayBuffer());
+  const digits = String(new DataView(digest).getUint32(0) % 10000000).padStart(7, '0');
+  return 'XX-TST-' + digits.slice(0, 2) + '-' + digits.slice(2);
+}
+
+testIsrcButton.addEventListener('click', async () => {
+  const audio = releaseAudioInput.files[0];
+  if (!audio?.size || audio.size > 3 * 1024 * 1024 || !/\.mp3$/i.test(audio.name)) {
+    testIsrcOutput.textContent = 'Selecione um MP3 de até 3 MiB para gerar o código.';
+    return;
+  }
+  testIsrcButton.disabled = true;
+  try {
+    const code = await testIsrcForAudio(audio);
+    if (releaseAudioInput.files[0] !== audio) return;
+    testIsrcSelection = {audio, code};
+    testIsrcOutput.textContent = 'ISRC de teste: ' + code;
+  } catch {
+    if (releaseAudioInput.files[0] === audio) {
+      testIsrcOutput.textContent = 'Não foi possível gerar o código de teste.';
+    }
+  } finally {
+    testIsrcButton.disabled = false;
+  }
+});
+
+function clearTestIsrc() {
+  testIsrcSelection = null;
+  testIsrcOutput.textContent = '';
+}
+releaseAudioInput.addEventListener('change', clearTestIsrc);
+releaseForm.addEventListener('reset', clearTestIsrc);
 function capturedReleaseFields() {
   const fields = {
     title: document.querySelector('#releaseTitle').value.trim(),
@@ -754,7 +798,14 @@ releaseForm.addEventListener('submit', async event => {
   const releaseRef = doc(db, 'releases', localReleaseId(audio, user));
   const desiredPlatforms = selected.filter(name => !platformAuthorized(name, user) && !attempt.results[name]);
   const selectedPlatforms = [...new Set([...selected.filter(name => !desiredPlatforms.includes(name)), ...Object.keys(attempt.results)])];
-  const releaseFields = {...fields, testUpc: attempt.testUpc, selectedPlatforms, desiredPlatforms};
+  const testIsrc = testIsrcSelection?.audio === audio ? testIsrcSelection.code : '';
+  const releaseFields = {
+    ...fields,
+    testUpc: attempt.testUpc,
+    ...(testIsrc ? {testIsrc} : {}),
+    selectedPlatforms,
+    desiredPlatforms
+  };
 
   const targets = [
     ['Audius', () => sendReleaseToAudius({audio, cover, fields, user, selectedAccount})],
@@ -811,6 +862,7 @@ releaseForm.addEventListener('submit', async event => {
     barcode.rel = 'noopener';
     barcode.textContent = ' Ver código de barras';
     summary.append(barcode);
+    if (testIsrc) summary.append(' · ISRC de teste: ' + testIsrc);
     status.append(summary);
     if (desiredPlatforms.length) {
       const wishes = document.createElement('p');
