@@ -65,7 +65,7 @@ module.exports = async function handler(req, res) {
     const confirmed = await fetch(new URL(policy.success, api), {...options, method: 'POST'})
     if (!confirmed.ok) throw new Error('O Audio.com não confirmou o arquivo')
     const audio = policy.audio || {}
-    return res.json({url: audio.username && audio.slug
+    return res.json({confirmed: true, url: audio.username && audio.slug
       ? 'https://audio.com/' + encodeURIComponent(audio.username) + '/audio/' + encodeURIComponent(audio.slug)
       : null})
   } catch {

@@ -129,11 +129,17 @@ button.addEventListener('click', async () => {
 </div>
 </div>
 <fieldset id="releasePlatforms" style="margin:16px 0;border:1px solid #d5e8d9;border-radius:14px;padding:12px">
-<legend>Plataformas do lançamento</legend>
-<p>Escolha onde enviar ou marque plataformas para guardar como desejos.</p>
+<legend>Distribuição musical</legend>
+<p>Selecione as integrações em que deseja distribuir. Conecte cada conta selecionada antes de enviar.</p>
 <div style="display:flex;flex-wrap:wrap;gap:8px">
 <button type="button" class="outline" data-platform="Audius" aria-pressed="false">Audius <span data-platform-status>Conecte a conta</span></button>
 <button type="button" class="outline" data-platform="Audio.com" aria-pressed="false">Audio.com <span data-platform-status>Conecte a conta</span></button>
+</div>
+</fieldset>
+<fieldset id="releaseWishes" style="margin:16px 0;border:1px solid #d5e8d9;border-radius:14px;padding:12px">
+<legend>Desejos</legend>
+<p>Plataformas sem integração automática. Selecioná-las não envia músicas.</p>
+<div style="display:flex;flex-wrap:wrap;gap:8px">
 <button type="button" class="outline" data-platform="Spotify" aria-pressed="false">Spotify <span data-platform-status>Desejo</span></button>
 <button type="button" class="outline" data-platform="Apple Music" aria-pressed="false">Apple Music <span data-platform-status>Desejo</span></button>
 <button type="button" class="outline" data-platform="YouTube Music" aria-pressed="false">YouTube Music <span data-platform-status>Desejo</span></button>
@@ -148,7 +154,8 @@ button.addEventListener('click', async () => {
 </div>
 </fieldset>
 <label><input style="width:auto" id="audioComListed" type="checkbox"> Mostrar na busca do Audio.com</label>
-<button id="releaseSubmit" class="btn dark full" type="submit">Criar lançamento</button>
+<button id="releaseSubmit" class="btn dark full" type="submit">Distribuir lançamento</button>
+<button id="releaseDraft" class="outline full" type="submit">Salvar somente desejos (sem distribuir)</button>
 <div class="release-status" id="releaseSuccess" role="status" hidden></div>
 </form>
 <details id="ddexPreparation" style="margin:18px 0">
@@ -702,36 +709,45 @@ onAuthStateChanged(auth, user => {
 const releaseAttempts = new WeakMap();
 const releaseButton = document.querySelector('#releaseSubmit');
 const platformButtons = [...document.querySelectorAll('#releasePlatforms [data-platform]')];
+const wishButtons = [...document.querySelectorAll('#releaseWishes [data-platform]')];
 const platformFieldset = document.querySelector('#releasePlatforms');
+const wishFieldset = document.querySelector('#releaseWishes');
+const draftButton = document.querySelector('#releaseDraft');
+const manuallySelected = new Set();
 
 function platformAuthorized(name, user) {
   return Boolean(user && (
-    (name === 'Audius' && audiusUser) ||
-    (name === 'Audio.com' && audioComSession?.uid === user.uid)
+    (name === 'Audius' && audiusUser?.handle) ||
+    (name === 'Audio.com' && audioComSession?.uid === user.uid && audioComSession?.token)
   ));
+}
+
+function setPlatformSelected(button, selected) {
+  button.setAttribute('aria-pressed', String(selected));
+  button.classList.toggle('dark', selected);
 }
 
 function refreshPlatformStatus() {
   for (const button of platformButtons) {
     const name = button.dataset.platform;
     const connected = platformAuthorized(name, auth.currentUser);
-    button.querySelector('[data-platform-status]').textContent = connected ? '· Envio disponível' : '· Desejo';
+    button.querySelector('[data-platform-status]').textContent = connected ? '· Envio disponível' : '· Conecte a conta';
+    // Select connected integrations automatically unless the artist has made an explicit choice.
+    if (!manuallySelected.has(name)) setPlatformSelected(button, connected);
   }
 }
 
-for (const button of platformButtons) {
+for (const button of [...platformButtons, ...wishButtons]) {
   button.addEventListener('click', () => {
-    const selected = button.getAttribute('aria-pressed') !== 'true';
-    button.setAttribute('aria-pressed', String(selected));
-    button.classList.toggle('dark', selected);
+    if (platformButtons.includes(button)) manuallySelected.add(button.dataset.platform);
+    setPlatformSelected(button, button.getAttribute('aria-pressed') !== 'true');
   });
 }
-platformFieldset.insertAdjacentHTML('beforeend', '<style>#releasePlatforms button[aria-pressed="true"]{background:#155a36;color:white;border-color:#155a36}</style>');
+platformFieldset.insertAdjacentHTML('beforeend', '<style>#releasePlatforms button[aria-pressed="true"],#releaseWishes button[aria-pressed="true"]{background:#155a36;color:white;border-color:#155a36}</style>');
 releaseForm.addEventListener('reset', () => {
-  for (const button of platformButtons) {
-    button.setAttribute('aria-pressed', 'false');
-    button.classList.remove('dark');
-  }
+  manuallySelected.clear();
+  for (const button of wishButtons) setPlatformSelected(button, false);
+  refreshPlatformStatus();
 });
 new MutationObserver(refreshPlatformStatus).observe(audiusStatus, {childList: true});
 new MutationObserver(refreshPlatformStatus).observe(audioComStatus, {childList: true});
@@ -760,7 +776,12 @@ async function sendReleaseToAudioCom({audio, fields, session, listed}) {
     const result = await audioComRequest({
       action: 'upload', name: audio.name, title: fields.title, data, listed
     }, session.token);
-    return {message: 'envio confirmado. A faixa pode estar em processamento.', url: result.url};
+    const validUrl = typeof result.url === 'string' && /^https:\/\/audio\.com\/[^/]+\/audio\/[^/]+$/.test(result.url);
+    // Older backend versions returned a canonical track URL only after confirmation.
+    if (result.confirmed !== true && !validUrl) {
+      return {uncertain: true, message: 'não houve confirmação verificável; confira seu perfil antes de tentar novamente.'};
+    }
+    return {message: 'envio confirmado pelo Audio.com; a faixa pode estar em processamento.', ...(validUrl ? {url: result.url} : {})};
   } catch (error) {
     if (error instanceof TypeError || /confirmação falhou|Falha na integração/.test(error.message)) {
       return {uncertain: true, message: 'confira seu perfil antes de tentar outro envio.'};
@@ -771,7 +792,8 @@ async function sendReleaseToAudioCom({audio, fields, session, listed}) {
 
 releaseForm.addEventListener('submit', async event => {
   event.preventDefault();
-  if (releaseButton.disabled) return;
+  if (releaseButton.disabled || draftButton.disabled) return;
+  const draftOnly = event.submitter === draftButton;
 
   const user = auth.currentUser;
   const audio = releaseAudioInput.files[0];
@@ -796,8 +818,21 @@ releaseForm.addEventListener('submit', async event => {
   const attempt = previous?.uid === user.uid ? previous : {uid: user.uid, testUpc: generateTestUpc(), results: {}};
   releaseAttempts.set(audio, attempt);
   const releaseRef = doc(db, 'releases', localReleaseId(audio, user));
-  const desiredPlatforms = selected.filter(name => !platformAuthorized(name, user) && !attempt.results[name]);
-  const selectedPlatforms = [...new Set([...selected.filter(name => !desiredPlatforms.includes(name)), ...Object.keys(attempt.results)])];
+  const desiredPlatforms = wishButtons.filter(button => button.getAttribute('aria-pressed') === 'true').map(button => button.dataset.platform);
+  const selectedPlatforms = [...new Set([...selected, ...Object.keys(attempt.results)])];
+  if (draftOnly && (selectedPlatforms.length || !desiredPlatforms.length)) {
+    status.textContent = 'Para salvar somente desejos, desmarque as integrações e selecione pelo menos um desejo.';
+    return;
+  }
+  if (!draftOnly && !selectedPlatforms.length) {
+    status.textContent = 'Selecione Audius ou Audio.com e conecte sua conta. Desejos não distribuem músicas.';
+    return;
+  }
+  const disconnected = selectedPlatforms.filter(name => !attempt.results[name] && !platformAuthorized(name, user));
+  if (disconnected.length) {
+    status.textContent = 'Conecte a conta de ' + disconnected.join(' e ') + ' antes de distribuir. Nenhum novo envio foi realizado.';
+    return;
+  }
   const testIsrc = testIsrcSelection?.audio === audio ? testIsrcSelection.code : '';
   const releaseFields = {
     ...fields,
@@ -815,8 +850,10 @@ releaseForm.addEventListener('submit', async event => {
   audiusConnect.disabled = true;
   audioComConnect.disabled = true;
   platformFieldset.disabled = true;
-  releaseButton.textContent = 'Criando lançamento…';
-  status.textContent = 'Criando lançamento e processando as plataformas selecionadas…';
+  wishFieldset.disabled = true;
+  draftButton.disabled = true;
+  releaseButton.textContent = draftOnly ? 'Salvando…' : 'Distribuindo lançamento…';
+  status.textContent = draftOnly ? 'Salvando sem distribuir…' : 'Enviando às plataformas selecionadas. Não feche esta página.';
 
   try {
     let localArchiveFailed=false;
@@ -845,7 +882,11 @@ releaseForm.addEventListener('submit', async event => {
           accountEmail: user.email,
           ...(audius?.trackId ? {audiusTrackId: audius.trackId, audiusUrl: audius.url, audiusUserId: audius.audiusUserId} : {}),
           ...(audioCom?.url ? {audioComUrl: audioCom.url} : {}),
-          status: needsConfirmation ? 'Aguardando confirmação' : audius?.trackId ? 'Publicado no Audius' : targets.length ? 'Enviado ao Audio.com' : 'Criado',
+          distributionResults: Object.fromEntries(Object.entries(attempt.results).map(([name, result]) => [name, {
+            status: result.uncertain ? 'Aguardando confirmação' : name === 'Audius' ? 'Faixa criada' : 'Envio confirmado',
+            ...(result.url ? {url: result.url} : {})
+          }])),
+          status: draftOnly ? 'Desejos salvos — não distribuído' : needsConfirmation ? 'Aguardando confirmação' : audius?.trackId ? 'Publicado no Audius' : 'Envio confirmado pelo Audio.com',
           createdAt: serverTimestamp()
         });
         saved = true;
@@ -855,7 +896,7 @@ releaseForm.addEventListener('submit', async event => {
     }
     status.replaceChildren();
     const summary = document.createElement('p');
-    summary.textContent = (saved ? 'Lançamento salvo.' : 'Registro no painel pendente.') + ' UPC de teste: ' + attempt.testUpc;
+    summary.textContent = (saved ? (draftOnly ? 'Desejos salvos; nenhuma música enviada.' : 'Lançamento salvo. Confira o resultado de cada envio abaixo.') : 'Registro no painel pendente.') + ' UPC de teste: ' + attempt.testUpc;
     const barcode = document.createElement('a');
     barcode.href = 'https://bwipjs-api.metafloor.com/?bcid=upca&includetext&text=' + attempt.testUpc;
     barcode.target = '_blank';
@@ -886,14 +927,19 @@ releaseForm.addEventListener('submit', async event => {
       releaseForm.reset();
       document.querySelector('#releaseIsrcCheck').value='';
       document.querySelector('#releaseIsrcStatus').textContent='';
-    } else {
+    }
+    if (!saved || Object.values(attempt.results).some(result => result.uncertain)) {
       const retry = document.createElement('p');
-      retry.textContent = 'Para repetir um envio que falhou, mantenha o arquivo selecionado e use o mesmo botão.';
+      retry.textContent = Object.values(attempt.results).some(result => result.uncertain)
+        ? 'Um envio está sem confirmação. Confira o perfil na plataforma antes de enviar novamente; não repita a faixa sem verificar.'
+        : 'Para repetir um envio que falhou, mantenha o arquivo selecionado e use o mesmo botão.';
       status.append(retry);
     }
   } finally {
-    releaseButton.textContent = 'Criar lançamento';
+    releaseButton.textContent = 'Distribuir lançamento';
     platformFieldset.disabled = false;
+    wishFieldset.disabled = false;
+    draftButton.disabled = false;
     releaseButton.disabled = false;
     audiusConnect.disabled = false;
     audioComConnect.disabled = false;
