@@ -1,4 +1,4 @@
-import {escapeXml,normalizeISRC,validISRC,validBarcode,parseTerritories} from "./core.mjs?v=ern43-schema";
+import {escapeXml,normalizeISRC,validISRC,validBarcode,parseTerritories,normalizeDpid,validDpid,testRecipientXml} from "./core.mjs?v=ern43-validation";
 function safeDate(v){if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}/.test(v))return v.slice(0,10);return "";}
 function text(v){return typeof v==="string"?v.trim():"";}
 function first(...v){return v.map(text).find(Boolean)||"";}
@@ -26,7 +26,7 @@ export function catalogReport(m,extra=[]){
  issue(!m.label,"Selo/gravadora não informado.");
  issue(!m.pline||!m.cline||!m.year,"Titulares e ano dos direitos não informados.");
  issue(!m.territories.length||!m.authorizationDeclared,"Direitos e territórios não confirmados neste registro.");
- issue(!m.recipientDpid,"DPID oficial do destinatário não informado.");
+ issue(!validDpid(m.recipientDpid),"DPID oficial do destinatário ausente ou inválido. O XML usa um destinatário fictício de teste.");
  issue(!m.cover,"Capa original ou cópia autorizada indisponível.");
  if(m.cover){if(m.cover.width!==m.cover.height)issue(true,"Capa não quadrada.");if(m.cover.width<3000||m.cover.height<3000)a.push({level:"Aviso",message:"Capa inferior a 3000 × 3000; confirme os requisitos."});if(m.cover.source==="Audius")a.push({level:"Aviso",message:"Capa reaproveitada da publicação Audius (cópia disponibilizada pela plataforma, não necessariamente o original)."});}
  const seen=new Set();
@@ -38,14 +38,41 @@ export function catalogReport(m,extra=[]){
 export function buildCatalogDraft(m){
  const x=escapeXml,e=(k,v)=>v===null||v===undefined||v===""?"":"<"+k+">"+x(v)+"</"+k+">";
  const title=v=>e("DisplayTitleText",v)+(v?"<DisplayTitle>"+e("TitleText",v)+"</DisplayTitle>":"");
- const parties=[...new Set([m.artist,m.label,...m.tracks.flatMap(t=>[t.artist,t.composer])].filter(Boolean))],ref=v=>"P"+(parties.indexOf(v)+1);
- const artist=v=>v?e("DisplayArtistName",v)+"<DisplayArtist SequenceNumber=\"1\">"+e("ArtistPartyReference",ref(v))+"<DisplayArtistRole>MainArtist</DisplayArtistRole></DisplayArtist>":"";
- const pLine=m.pline&&m.year?"<PLine>"+e("Year",m.year)+e("PLineText",m.pline)+"</PLine>":"",cLine=m.cline&&m.year?"<CLine>"+e("Year",m.year)+e("CLineText",m.cline)+"</CLine>":"";
- const a=m.tracks.map((t,i)=>"<SoundRecording>"+e("ResourceReference","A"+(i+1))+"<Type>MusicalWorkSoundRecording</Type><SoundRecordingEdition>"+(t.isrc?"<ResourceId>"+e("ISRC",t.isrc)+"</ResourceId>":"")+pLine+(t.path?"<TechnicalDetails>"+e("TechnicalResourceDetailsReference","T"+(i+1))+"<File>"+e("URI",t.path)+"</File></TechnicalDetails>":"")+"</SoundRecordingEdition>"+title(t.title)+artist(t.artist)+(t.composer?"<Contributor>"+e("ContributorPartyReference",ref(t.composer))+"<Role>Composer</Role></Contributor>":"")+(t.seconds?e("Duration","PT"+t.seconds+"S"):"")+(t.explicit===null?"":e("ParentalWarningType",t.explicit?"Explicit":"NotExplicit"))+"</SoundRecording>").join("");
- const coverRef="A"+(m.tracks.length+1),cover=m.coverPath?"<Image>"+e("ResourceReference",coverRef)+"<Type>FrontCoverImage</Type><ResourceId><ProprietaryId Namespace=\""+x(m.senderDpid)+"\">"+x(m.id+"-cover")+"</ProprietaryId></ResourceId><TechnicalDetails>"+e("TechnicalResourceDetailsReference","T"+(m.tracks.length+1))+"<File>"+e("URI",m.coverPath)+"</File></TechnicalDetails></Image>":"";
- const item=(i,r)=>"<ResourceGroupContentItem>"+e("SequenceNumber",i)+e("ReleaseResourceReference",r)+"</ResourceGroupContentItem>";
+ const label=m.label||"Selo não informado (teste)";
+ const parties=[...new Set([m.artist,label,...m.tracks.flatMap(t=>[t.artist,t.composer])].filter(Boolean))];
+ const ref=v=>"P"+(parties.indexOf(v)+1);
+ const artist=v=>v?e("DisplayArtistName",v)+`<DisplayArtist SequenceNumber="1">${e("ArtistPartyReference",ref(v))}<DisplayArtistRole>MainArtist</DisplayArtistRole></DisplayArtist>`:"";
+ const pLine=m.pline&&m.year?`<PLine>${e("Year",m.year)}${e("PLineText",m.pline)}</PLine>`:"";
+ const cLine=m.cline&&m.year?`<CLine>${e("Year",m.year)}${e("CLineText",m.cline)}</CLine>`:"";
+ const senderDpid=normalizeDpid(m.senderDpid);
+ const sourceId=m.sourceReleaseId||m.id;
+ const proprietaryId=suffix=>`<ProprietaryId Namespace="PiriquitoRecords-Test">${x(sourceId+suffix)}</ProprietaryId>`;
+ const warning=value=>value==null?"Unknown":value?"Explicit":"NotExplicit";
+ const releaseWarning=m.tracks.some(t=>t.explicit===true)?"Explicit":m.tracks.every(t=>t.explicit===false)?"NotExplicit":"Unknown";
+ const labelRef=e("ReleaseLabelReference",ref(label));
+ const genre=`<Genre>${e("GenreText",m.genre||"Não informado")}</Genre>`;
+ const audio=m.tracks.map((t,i)=>{
+  const number=i+1;
+  const id=t.isrc?e("ISRC",t.isrc):proprietaryId("-audio-"+number);
+  const file=t.path?`<TechnicalDetails>${e("TechnicalResourceDetailsReference","T"+number)}<DeliveryFile><Type>AudioFile</Type><File>${e("URI",t.path)}</File></DeliveryFile></TechnicalDetails>`:"";
+  const contributor=t.composer?`<Contributor>${e("ContributorPartyReference",ref(t.composer))}<Role>Composer</Role></Contributor>`:"";
+  return `<SoundRecording>${e("ResourceReference","A"+number)}<Type>MusicalWorkSoundRecording</Type><SoundRecordingEdition><ResourceId>${id}</ResourceId>${pLine}${file}</SoundRecordingEdition>${title(t.title)}${artist(t.artist)}${contributor}${t.seconds?e("Duration","PT"+t.seconds+"S"):""}${e("ParentalWarningType",warning(t.explicit))}</SoundRecording>`;
+ }).join("");
+ const coverRef="A"+(m.tracks.length+1);
+ const cover=m.coverPath?`<Image>${e("ResourceReference",coverRef)}<Type>FrontCoverImage</Type><ResourceId>${proprietaryId("-cover")}</ResourceId><TechnicalDetails>${e("TechnicalResourceDetailsReference","T"+(m.tracks.length+1))}<File>${e("URI",m.coverPath)}</File></TechnicalDetails></Image>`:"";
+ const item=(i,r)=>`<ResourceGroupContentItem>${e("SequenceNumber",i)}${e("ReleaseResourceReference",r)}</ResourceGroupContentItem>`;
  const type=({Single:"Single",EP:"EP","Álbum":"Album",Album:"Album"})[m.type]||"";
- return '<?xml version="1.0" encoding="UTF-8"?>\n<!-- TEST ONLY: partial ERN-shaped draft. Missing data deliberately omitted. No production delivery. -->\n<ern:NewReleaseMessage xmlns:ern="http://ddex.net/xml/ern/43" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ddex.net/xml/ern/43 http://ddex.net/xml/ern/43/release-notification.xsd" LanguageAndScriptCode="pt">\n<MessageHeader>'+e("MessageId",m.id)+"<MessageSender>"+e("PartyId",m.senderDpid)+"<PartyName>"+e("FullName",m.sender)+"</PartyName></MessageSender><MessageRecipient>"+e("PartyId",m.recipientDpid)+"<PartyName>"+e("FullName",m.recipient)+"</PartyName></MessageRecipient>"+e("MessageCreatedDateTime",m.created)+"<MessageControlType>TestMessage</MessageControlType></MessageHeader>\n<PartyList>"+parties.map((p,i)=>"<Party>"+e("PartyReference","P"+(i+1))+"<PartyName>"+e("FullName",p)+"</PartyName></Party>").join("")+"</PartyList>\n<ResourceList>"+a+cover+"</ResourceList>\n<ReleaseList><Release><ReleaseReference>R0</ReleaseReference>"+e("ReleaseType",type)+(m.upc?"<ReleaseId>"+e("ICPN",m.upc)+"</ReleaseId>":"")+title(m.title)+artist(m.artist)+(m.label?e("ReleaseLabelReference",ref(m.label)):"")+pLine+cLine+(m.genre?"<Genre>"+e("GenreText",m.genre)+"</Genre>":"")+e("OriginalReleaseDate",m.date)+"<ResourceGroup><ResourceGroup>"+m.tracks.map((_,i)=>item(i+1,"A"+(i+1))).join("")+"</ResourceGroup>"+(cover?item(m.tracks.length+1,coverRef):"")+"</ResourceGroup></Release></ReleaseList>\n<!-- No commercial deals asserted by this automatic draft. -->\n</ern:NewReleaseMessage>";
+ const releaseId=m.upc?e("ICPN",m.upc):proprietaryId("-release");
+ const trackReleases=m.tracks.map((t,i)=>`<TrackRelease>${e("ReleaseReference","R"+(i+1))}<ReleaseId>${proprietaryId("-track-"+(i+1))}</ReleaseId>${title(t.title)}${e("ReleaseResourceReference","A"+(i+1))}${labelRef}${genre}</TrackRelease>`).join("");
+ return `<?xml version="1.0" encoding="UTF-8"?>
+<!-- TEST ONLY. Internal identifiers and test recipient when official metadata is unavailable. -->
+<ern:NewReleaseMessage xmlns:ern="http://ddex.net/xml/ern/43" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ddex.net/xml/ern/43 http://ddex.net/xml/ern/43/release-notification.xsd" AvsVersionId="12" LanguageAndScriptCode="pt">
+<MessageHeader>${e("MessageId",m.id)}<MessageSender>${e("PartyId",senderDpid)}<PartyName>${e("FullName",m.sender)}</PartyName></MessageSender>${testRecipientXml(m.recipientDpid,m.recipient)}${e("MessageCreatedDateTime",m.created)}<MessageControlType>TestMessage</MessageControlType></MessageHeader>
+<PartyList>${parties.map((p,i)=>`<Party>${e("PartyReference","P"+(i+1))}<PartyName>${e("FullName",p)}</PartyName></Party>`).join("")}</PartyList>
+<ResourceList>${audio}${cover}</ResourceList>
+<ReleaseList><Release><ReleaseReference>R0</ReleaseReference>${e("ReleaseType",type)}<ReleaseId>${releaseId}</ReleaseId>${title(m.title)}${artist(m.artist)}${labelRef}${pLine}${cLine}${genre}${e("OriginalReleaseDate",m.date)}${e("ParentalWarningType",releaseWarning)}<ResourceGroup><ResourceGroup ResourceGroupType="ReleaseComponent">${m.tracks.map((_,i)=>item(i+1,"A"+(i+1))).join("")}</ResourceGroup>${cover?item(m.tracks.length+1,coverRef):""}</ResourceGroup></Release>${trackReleases}</ReleaseList>
+<!-- No commercial deals asserted by this automatic draft. -->
+</ern:NewReleaseMessage>`;
 }
 export function readId3Tags(bytes){
  const out={};if(bytes.length<10||String.fromCharCode(...bytes.slice(0,3))!=="ID3"||![3,4].includes(bytes[3])||(bytes[5]&0xc0))return out;
