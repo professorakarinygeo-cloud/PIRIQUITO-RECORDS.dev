@@ -1,4 +1,4 @@
-import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts} from "./core.mjs";
+import {escapeXml, normalizeISRC, validISRC, validBarcode, parseTerritories, buildDraft, zipParts} from "./core.mjs?v=ern43-schema";
 import {newCertificateId,sha256,certificatePdf,reportForPackage,storeCertificate,findCertificate} from "./certificates.mjs";
 const by=id=>document.getElementById(id), get=id=>by(id).value.trim(), tracks=by("tracks"), form=by("packageForm"), status=by("status");
 const MAX_BYTES=250*1024*1024;
@@ -160,7 +160,7 @@ addTrack({title:preset.type==="Single"?preset.title:"",artist:preset.artist,isrc
 
 
 /* Automatic catalog mode: signed-in user's existing release records and locally saved originals. */
-import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-2";
+import {normalizeCatalogRelease,catalogReport,buildCatalogDraft,readId3Tags} from "./catalog-core.mjs?v=pr-catalog-3";
 let catalogSource=null,catalogState={items:[],user:null},autoBusy=false,catalogWatch=null;
 const selectCatalog=by("catalogRelease"),autoButton=by("catalogGenerate"),autoStatus=by("catalogStatus");
 function displayCatalog(){
