@@ -39,7 +39,7 @@ export function buildDraft(m) {
  const deals=["R0",...(trackReleases?m.tracks.map((_,i)=>"R"+(i+1)):[])].map(r=>`<ReleaseDeal>${e("DealReleaseReference",r)}<Deal><DealTerms>${m.territories.map(t=>e("TerritoryCode",t)).join("")}<ValidityPeriod>${e("StartDateTime",m.date+"T00:00:00")}</ValidityPeriod><CommercialModelType>SubscriptionModel</CommercialModelType><CommercialModelType>AdvertisementSupportedModel</CommercialModelType><UseType>Stream</UseType></DealTerms></Deal></ReleaseDeal>`).join("");
  return `<?xml version="1.0" encoding="UTF-8"?>
 <!-- TEST ONLY. Draft; no XSD validation or DSP authorization. Do not deliver. -->
-<ern:NewReleaseMessage xmlns:ern="http://ddex.net/xml/ern/43" ReleaseProfileVersionId="${m.tracks.length===1&&m.type==="Single"?"SimpleAudioSingle":"AudioAlbum"}" LanguageAndScriptCode="pt">
+<ern:NewReleaseMessage xmlns:ern="http://ddex.net/xml/ern/43" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="http://ddex.net/xml/ern/43 http://ddex.net/xml/ern/43/release-notification.xsd" ReleaseProfileVersionId="${m.tracks.length===1&&m.type==="Single"?"SimpleAudioSingle":"AudioAlbum"}" LanguageAndScriptCode="pt">
 <MessageHeader>${e("MessageId",m.id)}<MessageSender>${e("PartyId",m.senderDpid)}<PartyName>${e("FullName",m.sender)}</PartyName></MessageSender><MessageRecipient>${e("PartyId",m.recipientDpid||"")}${m.recipientDpid?"":"<!-- Official recipient DPID pending -->"}<PartyName>${e("FullName",m.recipient)}</PartyName></MessageRecipient>${e("MessageCreatedDateTime",m.created)}<MessageControlType>TestMessage</MessageControlType></MessageHeader>
 <PartyList>${unique.map(party).join("")}</PartyList>
 <ResourceList>${m.tracks.map(resource).join("")}${image}</ResourceList>
